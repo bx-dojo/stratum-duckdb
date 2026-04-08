@@ -1,4 +1,4 @@
-/* stratum-duckdb v1.0.0 | MIT | https://github.com/bx-dojo/stratum-duckdb */
+/* stratum-duckdb v0.1.0 | MIT | https://github.com/bx-dojo/stratum-duckdb */
 (function (global, factory) {
   typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
   (global = typeof globalThis !== 'undefined' ? globalThis : global || self,

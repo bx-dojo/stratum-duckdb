@@ -1,6 +1,6 @@
 {
   "name": "stratum-duckdb",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Run analytical SQL queries against Parquet, CSV and JSON files on any static website. Part of the Stratum toolkit.",
   "keywords": ["duckdb", "parquet", "wasm", "static-site", "quarto", "analytical-sql", "stratum"],
   "license": "MIT",
