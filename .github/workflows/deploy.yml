@@ -1,7 +1,7 @@
 # .github/workflows/deploy.yml
 #
 # 1. pages  — downloads DuckDB WASM, builds library, deploys to GitHub Pages
-# 2. npm    — publishes to npm on version tags (v0.1.0, …)
+# 2. npm    — publishes to npm on version tags (v1.0.0, …)
 #
 # Required repository settings:
 #   Settings → Pages → Source: GitHub Actions
@@ -43,23 +43,20 @@ jobs:
       - name: Build library
         run: node build.mjs
 
-      # Download DuckDB WASM files into docs/libs/duckdb/
-      # We use the mvp bundle (broadest compatibility) and the UMD browser build.
-      # These binary files are NOT committed to git — CI fetches them fresh.
-      - name: Download DuckDB WASM
+      # Download only the two binary DuckDB files that CAN be served as-is.
+      # The main DuckDB JS module is an ES module loaded at runtime from
+      # jsDelivr CDN via dynamic import() — this is the officially supported
+      # approach for static sites and requires no download here.
+      - name: Download DuckDB worker and WASM
         run: |
           mkdir -p docs/libs/duckdb
-          BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist"
-          for FILE in \
-            duckdb-browser-mvp.js \
-            duckdb-browser-mvp.worker.js \
-            duckdb-mvp.wasm \
-            duckdb-browser-eh.js \
-            duckdb-browser-eh.worker.js \
-            duckdb-eh.wasm; do
-            echo "Downloading $FILE…"
-            curl -sSfL "$BASE/$FILE" -o "docs/libs/duckdb/$FILE"
-          done
+          BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/dist"
+          echo "Downloading duckdb-browser-mvp.worker.js…"
+          curl -sSfL "$BASE/duckdb-browser-mvp.worker.js" \
+               -o docs/libs/duckdb/duckdb-browser-mvp.worker.js
+          echo "Downloading duckdb-mvp.wasm…"
+          curl -sSfL "$BASE/duckdb-mvp.wasm" \
+               -o docs/libs/duckdb/duckdb-mvp.wasm
           echo "--- downloaded files ---"
           ls -lh docs/libs/duckdb/
 

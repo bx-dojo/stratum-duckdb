@@ -146,10 +146,9 @@ const rows = await db.query(`
   — MIT license</p>
 </footer>
 
-<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
-<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
 
 <script type="module">
+  const StratumDuckDB = (await import('./libs/duckdb/stratum-duckdb.esm.js')).default;
   const statusEl = document.getElementById('status');
   const pbar     = document.getElementById('pbar');
   const demoOut  = document.getElementById('demo-out');

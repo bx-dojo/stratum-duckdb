@@ -21,7 +21,7 @@
   <a href="viewer.html">File Viewer</a>
   <a href="query.html" class="active">SQL Console</a>
   <a href="remote.html">Remote Query</a>
-  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub ↗</a>
+  <a href="https://github.com/YOUR_USERNAME/stratum-duckdb">GitHub ↗</a>
 </nav>
 
 <main>
@@ -67,10 +67,9 @@
   <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub</a></p>
 </footer>
 
-<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
-<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
 
 <script type="module">
+  const StratumDuckDB = (await import('./libs/duckdb/stratum-duckdb.esm.js')).default;
   const statusEl  = document.getElementById('status');
   const uiEl      = document.getElementById('ui');
   const schemaEl  = document.getElementById('schema');

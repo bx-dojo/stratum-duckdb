@@ -20,46 +20,23 @@
  *  - Join across multiple remote files in one query
  *  - Suitable for large datasets (hundreds of MB to GB)
  *
+ * Architecture note — why DuckDB loads differently from sql.js:
+ *  The DuckDB WASM main module is an ES module that cannot be served as a
+ *  plain <script> tag. It is always loaded via dynamic import() from jsDelivr
+ *  CDN (~100 KB compressed). Only the two binary companion files
+ *  (duckdb-browser-mvp.worker.js and duckdb-mvp.wasm, ~6 MB total) need to
+ *  be self-hosted. This is the officially supported approach for static sites.
+ *
  * @license MIT
  */
 
-// ── DuckDB WASM bundle URLs ──────────────────────────────────────────────────
-// Two bundles are available:
-//   mvp  – broadest browser compatibility (no WASM exceptions)
-//   eh   – exception handling, better error messages, slightly faster
-// We default to mvp for maximum compatibility. Override with duckdbPath option.
-const DUCKDB_CDN = 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist/';
-
-const BUNDLES = {
-  mvp: {
-    mainModule:   'duckdb-mvp.wasm',
-    mainWorker:   'duckdb-browser-mvp.worker.js',
-    module:       'duckdb-browser-mvp.mjs',        // not used — loaded via UMD
-  },
-  eh: {
-    mainModule:   'duckdb-eh.wasm',
-    mainWorker:   'duckdb-browser-eh.worker.js',
-    module:       'duckdb-browser-eh.mjs',
-  },
-};
+// ── DuckDB WASM CDN (ES module — loaded via dynamic import) ─────────────────
+// jsDelivr serves the DuckDB ES module. This ~100 KB JS file cannot be
+// downloaded and served as a plain script tag; it must be imported as a module.
+// Only the .worker.js and .wasm binary files are downloaded locally.
+const DUCKDB_ESM_CDN = 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/+esm';
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
-
-/**
- * Inject a <script> tag and return a promise that resolves when loaded.
- * Skips if already present.
- */
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
-    const s = document.createElement('script');
-    s.src = src;
-    s.crossOrigin = 'anonymous';
-    s.onload  = resolve;
-    s.onerror = () => reject(new Error(`stratum-duckdb: failed to load ${src}`));
-    document.head.appendChild(s);
-  });
-}
 
 /**
  * Convert an Apache Arrow Table (returned by DuckDB) to an array of
@@ -236,89 +213,100 @@ class Database {
 
 /**
  * @typedef {Object} OpenOptions
- * @property {string} [duckdbPath]  - Base path/URL for DuckDB WASM files.
- *                                    Defaults to jsDelivr CDN.
- *                                    Set to "libs/duckdb/" when self-hosting.
- * @property {'mvp'|'eh'} [bundle] - WASM bundle variant. Default: 'mvp'.
- *                                    'eh' gives better error messages.
- * @property {string} [siteRoot]   - Base URL for resolving relative file paths
- *                                   in registerFile(). Defaults to location.origin.
+ * @property {string} [duckdbPath] - Path to the folder containing the two
+ *                                   self-hosted binary files:
+ *                                     duckdb-browser-mvp.worker.js
+ *                                     duckdb-mvp.wasm
+ *                                   e.g. "libs/duckdb/" or an absolute URL.
+ *                                   When omitted, both binaries are loaded
+ *                                   from jsDelivr CDN automatically.
+ * @property {string} [siteRoot]  - Base URL prepended when resolving relative
+ *                                  paths in registerFile(). Defaults to
+ *                                  window.location.origin + pathname directory.
  */
 
 /**
  * Initialise a DuckDB WASM instance and return a Database ready to query.
  *
+ * The DuckDB main JS module is always loaded from jsDelivr CDN via dynamic
+ * import() — this is the officially supported approach for static sites.
+ * Only the two companion binary files (.worker.js + .wasm, ~6 MB total) need
+ * to be self-hosted when duckdbPath is provided.
+ *
  * @param {OpenOptions} options
  * @returns {Promise<Database>}
  *
- * @example <caption>Self-hosted (recommended)</caption>
+ * @example <caption>Self-hosted worker + wasm (recommended for production)</caption>
  * const db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
  * await db.registerFile('countries', 'data/countries.parquet');
  * const rows = await db.query('SELECT * FROM countries');
  *
- * @example <caption>Remote file — no registration needed</caption>
- * const db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
- * const rows = await db.query(`
- *   SELECT * FROM 'https://example.com/big-dataset.parquet' LIMIT 100
- * `);
+ * @example <caption>Full CDN — nothing to download locally</caption>
+ * const db = await StratumDuckDB.open();
+ * await db.registerFile('countries', 'data/countries.csv');
+ * const rows = await db.query('SELECT * FROM countries LIMIT 10');
  *
- * @example <caption>Join across two remote files</caption>
- * await db.registerRemote('countries',  'https://…/countries.parquet');
- * await db.registerRemote('indicators', 'https://…/indicators.parquet');
- * const rows = await db.query(`
- *   SELECT c.name, i.life_expectancy
- *   FROM countries c JOIN indicators i ON c.iso3 = i.country_iso
- *   WHERE i.year = 2022
- *   ORDER BY i.life_expectancy DESC
- * `);
+ * @example <caption>Remote Parquet — no registration needed</caption>
+ * const db = await StratumDuckDB.open();
+ * const rows = await db.query(
+ *   "SELECT * FROM 'https://example.com/big-dataset.parquet' LIMIT 100"
+ * );
  */
 async function open(options = {}) {
-  const base    = (options.duckdbPath || DUCKDB_CDN).replace(/\/?$/, '/');
-  const variant = options.bundle || 'mvp';
-  const bundle  = BUNDLES[variant];
-  if (!bundle) throw new Error(`stratum-duckdb: unknown bundle "${variant}". Use "mvp" or "eh".`);
+  // ── 1. Load DuckDB main module from jsDelivr CDN via dynamic import() ──────
+  // The DuckDB main module is an ES module and cannot be served as a plain
+  // <script> tag — this is a DuckDB WASM design constraint, not a stratum
+  // limitation. Dynamic import() is the officially supported loading method
+  // for static sites. The module is ~100 KB compressed and CDN-cached.
+  const duckdb = await import(DUCKDB_ESM_CDN);
 
-  // Determine site root for registerFile() path resolution
-  const siteRoot = options.siteRoot
-    ? options.siteRoot.replace(/\/?$/, '/')
-    : window.location.origin + '/';
+  // ── 2. Resolve bundle URLs ─────────────────────────────────────────────────
+  // If duckdbPath is provided, use local copies of the two binary files.
+  // Otherwise let DuckDB's getJsDelivrBundles() supply both URLs from CDN.
+  let mainModule, mainWorker;
 
-  // ── 1. Load the DuckDB UMD script ──────────────────────────────────────────
-  // The UMD build sets window.duckdb as a global.
-  const umdUrl = base + 'duckdb-browser-mvp.js';
-  await loadScript(umdUrl);
-
-  if (typeof window.duckdb === 'undefined') {
-    throw new Error('stratum-duckdb: DuckDB UMD script loaded but window.duckdb is not set. Check duckdbPath.');
+  if (options.duckdbPath) {
+    const base = options.duckdbPath.replace(/\/?$/, '/');
+    // Resolve to an absolute URL so the Worker and WASM loader can reach it
+    // regardless of the page's location.
+    const abs = base.startsWith('http')
+      ? base
+      : new URL(base, window.location.href).href;
+    mainModule = abs + 'duckdb-mvp.wasm';
+    mainWorker = abs + 'duckdb-browser-mvp.worker.js';
+  } else {
+    // Full CDN — DuckDB picks the best bundle (mvp or eh) for this browser
+    const bundles = duckdb.getJsDelivrBundles();
+    const selected = await duckdb.selectBundle(bundles);
+    mainModule = selected.mainModule;
+    mainWorker = selected.mainWorker;
   }
 
-  const duckdbLib = window.duckdb;
-
-  // ── 2. Create the Web Worker using a Blob URL ──────────────────────────────
-  // The worker must be same-origin. We create it from a Blob that simply
-  // importScripts() the real worker file (which can be on any URL).
-  const workerUrl = URL.createObjectURL(
-    new Blob(
-      [`importScripts("${base}${bundle.mainWorker}");`],
-      { type: 'text/javascript' }
-    )
+  // ── 3. Create a same-origin Web Worker via a Blob URL ─────────────────────
+  // Workers must be same-origin. A Blob wrapper lets the real worker script
+  // live on any URL (local path or CDN).
+  const workerBlobUrl = URL.createObjectURL(
+    new Blob([`importScripts("${mainWorker}");`], { type: 'text/javascript' })
   );
-  const worker = new Worker(workerUrl);
-  URL.revokeObjectURL(workerUrl);  // free the blob URL immediately
+  const worker = new Worker(workerBlobUrl);
+  URL.revokeObjectURL(workerBlobUrl);
 
-  // ── 3. Instantiate AsyncDuckDB ────────────────────────────────────────────
-  const logger = new duckdbLib.ConsoleLogger();
-  const db     = new duckdbLib.AsyncDuckDB(logger, worker);
-  await db.instantiate(base + bundle.mainModule);
+  // ── 4. Instantiate AsyncDuckDB ────────────────────────────────────────────
+  const logger = new duckdb.ConsoleLogger();
+  const db     = new duckdb.AsyncDuckDB(logger, worker);
+  await db.instantiate(mainModule);
 
-  // ── 4. Open a connection ──────────────────────────────────────────────────
+  // ── 5. Open connection with read-only analytical defaults ─────────────────
   const conn = await db.connect();
-
-  // Performance-oriented defaults for a read-only analytical workload
   await conn.query("SET memory_limit='512MB'");
   await conn.query("SET threads=2");
 
-  return new Database(conn, duckdbLib, db, siteRoot);
+  // Determine base path for registerFile() relative path resolution
+  const siteRoot = options.siteRoot
+    ? options.siteRoot.replace(/\/?$/, '/')
+    : new URL('.', window.location.href).href;
+
+  return new Database(conn, duckdb, db, siteRoot);
 }
 
 const StratumDuckDB = { open, Database };

@@ -49,29 +49,35 @@ Browser                                     Remote server (GitHub / Zenodo / S3)
 
 ### Option A — Self-hosted (recommended, no CDN dependency)
 
-**Step 1:** Download DuckDB WASM files into your project:
+**Step 1:** Download the two self-hosted binary files into your project:
 
 ```bash
 mkdir -p libs/duckdb
-BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist"
-curl -sSfL "$BASE/duckdb-browser-mvp.js"        -o libs/duckdb/duckdb-browser-mvp.js
+BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/dist"
 curl -sSfL "$BASE/duckdb-browser-mvp.worker.js" -o libs/duckdb/duckdb-browser-mvp.worker.js
 curl -sSfL "$BASE/duckdb-mvp.wasm"              -o libs/duckdb/duckdb-mvp.wasm
 ```
 
-**Step 2:** Download `stratum-duckdb.umd.js` from the
-[Releases page](https://github.com/bx-dojo/stratum-duckdb/releases) and
+> **Why only two files?** The DuckDB main JS module is an ES module that
+> [cannot be served as a plain `<script>` tag](https://duckdb.org/docs/current/clients/wasm/deploying_duckdb_wasm).
+> It is loaded automatically from jsDelivr CDN via dynamic `import()` at
+> runtime (~100 KB compressed, CDN-cached). Only the two binary companion files
+> need to be self-hosted.
+
+**Step 2:** Download `stratum-duckdb.esm.js` from the
+[Releases page](https://github.com/YOUR_USERNAME/stratum-duckdb/releases) and
 place it alongside the DuckDB files.
 
 **Step 3:** Use in your HTML:
 
 ```html
-<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
-<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
-
+<!-- All pages need type="module" for dynamic import() to work -->
 <script type="module">
+  // stratum-duckdb is loaded as an ES module (dynamic import required)
+  const StratumDuckDB = (await import('libs/duckdb/stratum-duckdb.esm.js')).default;
+
   const db = await StratumDuckDB.open({
-    duckdbPath: "libs/duckdb/",
+    duckdbPath: 'libs/duckdb/',  // folder with worker.js and .wasm
   });
 
   // Register local files (served from the same site)
@@ -306,7 +312,7 @@ for table in ["countries", "indicators"]:
 ## Developing this library
 
 ```bash
-git clone https://github.com/bx-dojo/stratum-duckdb
+git clone https://github.com/YOUR_USERNAME/stratum-duckdb
 cd stratum-duckdb
 
 # Build dist bundles
@@ -317,13 +323,12 @@ python3 scripts/create_demo_data.py
 # or
 Rscript scripts/create_demo_data.R
 
-# Download DuckDB WASM locally for preview
+# Download DuckDB binary files locally for preview (only 2 files needed)
 mkdir -p docs/libs/duckdb
-BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist"
-for f in duckdb-browser-mvp.js duckdb-browser-mvp.worker.js duckdb-mvp.wasm; do
-  curl -sSfL "$BASE/$f" -o "docs/libs/duckdb/$f"
-done
-cp dist/stratum-duckdb.umd.js docs/libs/duckdb/
+BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/dist"
+curl -sSfL "$BASE/duckdb-browser-mvp.worker.js" -o docs/libs/duckdb/duckdb-browser-mvp.worker.js
+curl -sSfL "$BASE/duckdb-mvp.wasm"              -o docs/libs/duckdb/duckdb-mvp.wasm
+cp dist/stratum-duckdb.esm.js docs/libs/duckdb/
 
 # Serve demo site
 python3 -m http.server 8000 --directory docs

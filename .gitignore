@@ -1,17 +1,11 @@
 node_modules/
 *.log
 
-# DuckDB WASM binaries — downloaded by CI, never committed
-docs/libs/duckdb/duckdb-browser-mvp.js
+# DuckDB binary files — downloaded by CI at build time, never committed.
+# The main DuckDB JS module is loaded from jsDelivr CDN at runtime (no download).
 docs/libs/duckdb/duckdb-browser-mvp.worker.js
 docs/libs/duckdb/duckdb-mvp.wasm
-docs/libs/duckdb/duckdb-browser-eh.js
-docs/libs/duckdb/duckdb-browser-eh.worker.js
-docs/libs/duckdb/duckdb-eh.wasm
 
-# Keep the stratum-duckdb library (built from src/)
+# Keep the stratum-duckdb library (built from src/ and committed)
 !docs/libs/duckdb/stratum-duckdb.umd.js
 !docs/libs/duckdb/stratum-duckdb.esm.js
-
-/.project
-/.idea/

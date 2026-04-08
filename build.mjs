@@ -10,7 +10,7 @@ import { readFileSync } from 'fs';
 
 const pkg   = JSON.parse(readFileSync('./package.json', 'utf8'));
 const watch = process.argv.includes('--watch');
-const banner = `/* stratum-duckdb v${pkg.version} | MIT | https://github.com/bx-dojo/stratum-duckdb */`;
+const banner = `/* stratum-duckdb v${pkg.version} | MIT | https://github.com/YOUR_USERNAME/stratum-duckdb */`;
 
 const shared = {
   entryPoints: ['src/index.js'],
