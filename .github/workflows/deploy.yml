@@ -1,7 +1,7 @@
 # .github/workflows/deploy.yml
 #
 # 1. pages  — downloads DuckDB WASM, builds library, deploys to GitHub Pages
-# 2. npm    — publishes to npm on version tags (v1.0.0, …)
+# 2. npm    — publishes to npm on version tags (v0.1.0, …)
 #
 # Required repository settings:
 #   Settings → Pages → Source: GitHub Actions
@@ -14,7 +14,7 @@ name: Deploy
 on:
   push:
     branches: [main]
-    tags:     ['v*']
+    #tags:     ['v*']
   pull_request:
     branches: [main]
 
