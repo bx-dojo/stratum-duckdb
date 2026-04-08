@@ -1,0 +1,21 @@
+id,name,iso2,iso3,capital,region,subregion,population,area_km2,gdp_usd_bn
+1,Norway,NO,NOR,Oslo,Europe,Northern Europe,5450000,385207,593.0
+2,Sweden,SE,SWE,Stockholm,Europe,Northern Europe,10500000,450295,627.0
+3,Denmark,DK,DNK,Copenhagen,Europe,Northern Europe,5900000,43094,406.0
+4,Finland,FI,FIN,Helsinki,Europe,Northern Europe,5560000,338424,302.0
+5,Iceland,IS,ISL,Reykjavik,Europe,Northern Europe,376000,103000,27.0
+6,Germany,DE,DEU,Berlin,Europe,Western Europe,84000000,357114,4456.0
+7,France,FR,FRA,Paris,Europe,Western Europe,68000000,551695,3050.0
+8,United Kingdom,GB,GBR,London,Europe,Northern Europe,67000000,242495,3131.0
+9,Netherlands,NL,NLD,Amsterdam,Europe,Western Europe,17900000,41543,1080.0
+10,Canada,CA,CAN,Ottawa,Americas,Northern America,38200000,9984670,2140.0
+11,United States,US,USA,Washington D.C.,Americas,Northern America,331000000,9833517,25460.0
+12,Japan,JP,JPN,Tokyo,Asia,Eastern Asia,125700000,377975,4231.0
+13,South Korea,KR,KOR,Seoul,Asia,Eastern Asia,51700000,100210,1810.0
+14,Australia,AU,AUS,Canberra,Oceania,Australia and New Zealand,25900000,7692024,1700.0
+15,New Zealand,NZ,NZL,Wellington,Oceania,Australia and New Zealand,5100000,270467,246.0
+16,Brazil,BR,BRA,Brasilia,Americas,South America,215000000,8515767,1920.0
+17,Argentina,AR,ARG,Buenos Aires,Americas,South America,45600000,2780400,641.0
+18,South Africa,ZA,ZAF,Pretoria,Africa,Southern Africa,60000000,1221037,419.0
+19,Nigeria,NG,NGA,Abuja,Africa,Western Africa,218000000,923768,477.0
+20,Kenya,KE,KEN,Nairobi,Africa,Eastern Africa,55000000,580367,113.0

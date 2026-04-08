@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SQL Console — stratum-duckdb</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
+    .ex-btn { font-size: 0.8rem; padding: 0.25rem 0.65rem;
+              border-radius: 99px; background: #dde8f4;
+              border: 1px solid var(--border); cursor: pointer; }
+    .ex-btn:hover { background: #bee3f8; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <span class="brand">🦆 stratum-duckdb</span>
+  <a href="index.html">Home</a>
+  <a href="viewer.html">File Viewer</a>
+  <a href="query.html" class="active">SQL Console</a>
+  <a href="remote.html">Remote Query</a>
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub ↗</a>
+</nav>
+
+<main>
+  <h1>SQL Console</h1>
+  <p>Full DuckDB analytical SQL — window functions, aggregates, joins, and more.
+     Press <kbd>Ctrl+Enter</kbd> to run.</p>
+
+  <div id="status" class="status loading">⏳ Initialising DuckDB WASM…</div>
+
+  <div id="ui" style="display:none">
+
+    <section class="card">
+      <h2>Schema</h2>
+      <div class="schema-grid" id="schema"></div>
+    </section>
+
+    <section class="card">
+      <h2>Query</h2>
+
+      <p style="font-size:0.875rem;color:var(--muted);margin:0 0 0.5rem">
+        Example queries — click to load:
+      </p>
+      <div class="examples" id="examples"></div>
+
+      <textarea id="sql" rows="7"></textarea>
+      <div style="margin-top:0.6rem">
+        <button class="primary" id="run-btn">▶ Run query</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Results</h2>
+      <div id="error-box"></div>
+      <div id="row-count"></div>
+      <div class="overflow" id="result"></div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <p>stratum-duckdb — MIT license —
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub</a></p>
+</footer>
+
+<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
+<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
+
+<script type="module">
+  const statusEl  = document.getElementById('status');
+  const uiEl      = document.getElementById('ui');
+  const schemaEl  = document.getElementById('schema');
+  const examplesEl= document.getElementById('examples');
+  const sqlInput  = document.getElementById('sql');
+  const runBtn    = document.getElementById('run-btn');
+  const errorBox  = document.getElementById('error-box');
+  const rowCount  = document.getElementById('row-count');
+  const resultEl  = document.getElementById('result');
+
+  // ── Example queries demonstrating DuckDB's analytical power ───────────────
+  const EXAMPLES = [
+    {
+      label: 'Window: rank by GDP',
+      sql: `SELECT
+  name,
+  region,
+  gdp_usd_bn,
+  RANK()  OVER (ORDER BY gdp_usd_bn DESC)          AS world_rank,
+  RANK()  OVER (PARTITION BY region
+                ORDER BY gdp_usd_bn DESC)           AS region_rank
+FROM countries
+ORDER BY gdp_usd_bn DESC`
+    },
+    {
+      label: 'Join: life expectancy 2022',
+      sql: `SELECT
+  c.name,
+  c.subregion,
+  ROUND(i.life_expectancy, 1) AS life_expectancy,
+  ROUND(i.internet_pct,    1) AS internet_pct
+FROM countries c
+JOIN indicators i
+  ON c.iso3 = i.country_iso AND i.year = 2022
+ORDER BY i.life_expectancy DESC`
+    },
+    {
+      label: 'Aggregate: subregion stats',
+      sql: `SELECT
+  subregion,
+  COUNT(*)                              AS n_countries,
+  ROUND(AVG(gdp_usd_bn), 1)            AS avg_gdp_usd_bn,
+  ROUND(SUM(population) / 1e6, 1)      AS total_pop_millions,
+  ROUND(AVG(area_km2) / 1e3, 1)        AS avg_area_k_km2
+FROM countries
+GROUP BY subregion
+ORDER BY avg_gdp_usd_bn DESC`
+    },
+    {
+      label: 'Multi-year trend',
+      sql: `SELECT
+  i.year,
+  ROUND(AVG(i.life_expectancy), 2)  AS avg_life_exp,
+  ROUND(AVG(i.internet_pct),    2)  AS avg_internet_pct,
+  ROUND(AVG(i.literacy_pct),    2)  AS avg_literacy_pct
+FROM indicators i
+GROUP BY i.year
+ORDER BY i.year`
+    },
+    {
+      label: 'Languages pivot',
+      sql: `SELECT
+  c.name,
+  COUNT(l.language)                             AS n_languages,
+  STRING_AGG(l.language, ', ')
+    FILTER (WHERE l.official = 1)               AS official_languages,
+  STRING_AGG(l.language, ', ')
+    FILTER (WHERE l.official = 0)               AS other_languages
+FROM countries c
+LEFT JOIN languages l ON c.iso3 = l.country_iso
+GROUP BY c.name
+ORDER BY n_languages DESC`
+    },
+    {
+      label: 'Percentile buckets',
+      sql: `SELECT
+  name,
+  gdp_usd_bn,
+  NTILE(4) OVER (ORDER BY gdp_usd_bn) AS gdp_quartile,
+  ROUND(
+    PERCENT_RANK() OVER (ORDER BY gdp_usd_bn) * 100,
+    1
+  ) AS gdp_percentile
+FROM countries
+ORDER BY gdp_usd_bn DESC`
+    },
+  ];
+
+  let db;
+
+  try {
+    db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
+
+    await db.registerFile('countries',  'data/countries.csv');
+    await db.registerFile('languages',  'data/languages.csv');
+    await db.registerFile('indicators', 'data/indicators.csv');
+
+    // Render schema
+    for (const name of await db.views()) {
+      const cols = await db.describe(name);
+      const div  = document.createElement('div');
+      div.className = 'schema-card';
+      div.innerHTML = `<h4>${name}</h4><ul>` +
+        cols.map(c =>
+          `<li>${c.column_name} <span class="type">${c.column_type}</span></li>`
+        ).join('') + '</ul>';
+      schemaEl.appendChild(div);
+    }
+
+    // Render example buttons
+    for (const ex of EXAMPLES) {
+      const btn = document.createElement('button');
+      btn.className = 'ex-btn';
+      btn.textContent = ex.label;
+      btn.onclick = () => { sqlInput.value = ex.sql; runQuery(); };
+      examplesEl.appendChild(btn);
+    }
+
+    statusEl.className = 'status ok';
+    statusEl.textContent = '✓ DuckDB ready';
+    uiEl.style.display = '';
+
+    // Load and run first example on startup
+    sqlInput.value = EXAMPLES[0].sql;
+    await runQuery();
+
+  } catch (err) {
+    statusEl.className = 'status error';
+    statusEl.textContent = '✗ ' + err.message;
+    console.error(err);
+  }
+
+  runBtn.addEventListener('click', runQuery);
+  sqlInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runQuery();
+  });
+
+  async function runQuery() {
+    errorBox.textContent = '';
+    rowCount.textContent = '';
+    resultEl.innerHTML   = '';
+    try {
+      const rows = await db.query(sqlInput.value.trim());
+      rowCount.textContent =
+        `${rows.length.toLocaleString()} row${rows.length !== 1 ? 's' : ''} returned`;
+      if (!rows.length) { resultEl.textContent = 'No results.'; return; }
+      const cols = Object.keys(rows[0]);
+      const t = document.createElement('table');
+      t.innerHTML =
+        '<thead><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr></thead>' +
+        '<tbody>' + rows.map(r =>
+          '<tr>' + cols.map(c => `<td>${r[c] ?? ''}</td>`).join('') + '</tr>'
+        ).join('') + '</tbody>';
+      resultEl.appendChild(t);
+    } catch (err) {
+      errorBox.textContent = err.message;
+    }
+  }
+</script>
+</body>
+</html>

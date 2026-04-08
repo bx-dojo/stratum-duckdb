@@ -1,0 +1,157 @@
+[
+  {
+    "country_iso": "NOR",
+    "language": "Norwegian",
+    "official": 1
+  },
+  {
+    "country_iso": "NOR",
+    "language": "Sami",
+    "official": 1
+  },
+  {
+    "country_iso": "SWE",
+    "language": "Swedish",
+    "official": 1
+  },
+  {
+    "country_iso": "DNK",
+    "language": "Danish",
+    "official": 1
+  },
+  {
+    "country_iso": "FIN",
+    "language": "Finnish",
+    "official": 1
+  },
+  {
+    "country_iso": "FIN",
+    "language": "Swedish",
+    "official": 1
+  },
+  {
+    "country_iso": "ISL",
+    "language": "Icelandic",
+    "official": 1
+  },
+  {
+    "country_iso": "DEU",
+    "language": "German",
+    "official": 1
+  },
+  {
+    "country_iso": "FRA",
+    "language": "French",
+    "official": 1
+  },
+  {
+    "country_iso": "GBR",
+    "language": "English",
+    "official": 1
+  },
+  {
+    "country_iso": "NLD",
+    "language": "Dutch",
+    "official": 1
+  },
+  {
+    "country_iso": "CAN",
+    "language": "English",
+    "official": 1
+  },
+  {
+    "country_iso": "CAN",
+    "language": "French",
+    "official": 1
+  },
+  {
+    "country_iso": "USA",
+    "language": "English",
+    "official": 1
+  },
+  {
+    "country_iso": "USA",
+    "language": "Spanish",
+    "official": 0
+  },
+  {
+    "country_iso": "JPN",
+    "language": "Japanese",
+    "official": 1
+  },
+  {
+    "country_iso": "KOR",
+    "language": "Korean",
+    "official": 1
+  },
+  {
+    "country_iso": "AUS",
+    "language": "English",
+    "official": 1
+  },
+  {
+    "country_iso": "NZL",
+    "language": "English",
+    "official": 1
+  },
+  {
+    "country_iso": "NZL",
+    "language": "Maori",
+    "official": 1
+  },
+  {
+    "country_iso": "BRA",
+    "language": "Portuguese",
+    "official": 1
+  },
+  {
+    "country_iso": "ARG",
+    "language": "Spanish",
+    "official": 1
+  },
+  {
+    "country_iso": "ZAF",
+    "language": "Zulu",
+    "official": 1
+  },
+  {
+    "country_iso": "ZAF",
+    "language": "Xhosa",
+    "official": 1
+  },
+  {
+    "country_iso": "ZAF",
+    "language": "Afrikaans",
+    "official": 1
+  },
+  {
+    "country_iso": "ZAF",
+    "language": "English",
+    "official": 1
+  },
+  {
+    "country_iso": "NGA",
+    "language": "English",
+    "official": 1
+  },
+  {
+    "country_iso": "NGA",
+    "language": "Hausa",
+    "official": 0
+  },
+  {
+    "country_iso": "NGA",
+    "language": "Yoruba",
+    "official": 0
+  },
+  {
+    "country_iso": "KEN",
+    "language": "Swahili",
+    "official": 1
+  },
+  {
+    "country_iso": "KEN",
+    "language": "English",
+    "official": 1
+  }
+]

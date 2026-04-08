@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Remote Query — stratum-duckdb</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .url-box { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.75rem; }
+    .url-box input { flex: 1; padding: 0.4rem 0.65rem; border: 1px solid var(--border);
+                     border-radius: 5px; font-family: var(--mono); font-size: 0.88rem; }
+    .info-box { background: #ebf8ff; border: 1px solid #bee3f8;
+                border-radius: var(--radius); padding: 0.75rem 1rem;
+                font-size: 0.9rem; margin-bottom: 1rem; }
+    .info-box strong { color: #2b6cb0; }
+  </style>
+</head>
+<body>
+
+<nav>
+  <span class="brand">🦆 stratum-duckdb</span>
+  <a href="index.html">Home</a>
+  <a href="viewer.html">File Viewer</a>
+  <a href="query.html">SQL Console</a>
+  <a href="remote.html" class="active">Remote Query</a>
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub ↗</a>
+</nav>
+
+<main>
+  <h1>Remote File Query</h1>
+
+  <div class="info-box">
+    <strong>How this works:</strong> DuckDB WASM uses HTTP range requests to
+    fetch <em>only the row groups and columns</em> your query needs from a
+    remote Parquet file — even if the file is hundreds of MB. This is not
+    possible with stratum-sqlite, which always downloads the whole file first.
+    The remote server must support CORS and range requests
+    (GitHub Releases and most public data repositories do).
+  </div>
+
+  <div id="status" class="status loading">⏳ Initialising DuckDB WASM…</div>
+
+  <div id="ui" style="display:none">
+
+    <!-- Register a remote URL ─────────────────────────────────────────────── -->
+    <section class="card">
+      <h2>Register a remote file</h2>
+      <p>Enter a public HTTPS URL to a Parquet, CSV, or JSON file. DuckDB will
+         register it under an alias you choose and make it available for SQL.</p>
+
+      <div class="url-box">
+        <input id="remote-alias" placeholder="alias  e.g. indicators" style="max-width:160px">
+        <input id="remote-url"
+               placeholder="https://…/file.parquet  or  .csv  or  .json"
+               value="https://raw.githubusercontent.com/bx-dojo/stratum-duckdb/main/docs/data/countries.csv">
+        <button class="primary" id="register-btn">Register</button>
+      </div>
+      <div id="register-status" style="font-size:0.875rem"></div>
+    </section>
+
+    <!-- Inline URL query ─────────────────────────────────────────────────── -->
+    <section class="card">
+      <h2>Inline URL query</h2>
+      <p>You can also query a remote file directly in SQL without registering it.
+         Use the full URL as the table name in quotes.</p>
+      <pre><code>SELECT name, gdp_usd_bn
+FROM 'https://…/countries.csv'
+ORDER BY gdp_usd_bn DESC
+LIMIT 5</code></pre>
+      <p style="font-size:0.875rem;color:var(--muted)">
+        Paste a URL into the SQL Console and use it directly in your FROM clause.
+      </p>
+    </section>
+
+    <!-- Registered files + SQL console ───────────────────────────────────── -->
+    <section class="card">
+      <h2>Registered remote files</h2>
+      <div id="registered-list" style="font-size:0.9rem;color:var(--muted)">
+        None registered yet.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Query registered files</h2>
+      <textarea id="sql" rows="5">-- After registering a file, query it here
+-- Example (replace 'myalias' with your alias):
+SELECT * FROM "myalias" LIMIT 20</textarea>
+      <div style="margin-top:0.6rem">
+        <button class="primary" id="run-btn">▶ Run query</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Results</h2>
+      <div id="error-box"></div>
+      <div id="row-count"></div>
+      <div class="overflow" id="result"></div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <p>stratum-duckdb — MIT license —
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub</a></p>
+</footer>
+
+<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
+<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
+
+<script type="module">
+  const statusEl    = document.getElementById('status');
+  const uiEl        = document.getElementById('ui');
+  const aliasInput  = document.getElementById('remote-alias');
+  const urlInput    = document.getElementById('remote-url');
+  const registerBtn = document.getElementById('register-btn');
+  const regStatus   = document.getElementById('register-status');
+  const regList     = document.getElementById('registered-list');
+  const sqlInput    = document.getElementById('sql');
+  const runBtn      = document.getElementById('run-btn');
+  const errorBox    = document.getElementById('error-box');
+  const rowCount    = document.getElementById('row-count');
+  const resultEl    = document.getElementById('result');
+
+  const registered = [];
+  let db;
+
+  try {
+    db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
+    statusEl.className = 'status ok';
+    statusEl.textContent = '✓ DuckDB ready — enter a remote URL above to begin';
+    uiEl.style.display = '';
+  } catch (err) {
+    statusEl.className = 'status error';
+    statusEl.textContent = '✗ ' + err.message;
+    console.error(err);
+  }
+
+  registerBtn.addEventListener('click', async () => {
+    const alias = aliasInput.value.trim();
+    const url   = urlInput.value.trim();
+    if (!alias) { regStatus.textContent = 'Please enter an alias.'; return; }
+    if (!url)   { regStatus.textContent = 'Please enter a URL.'; return; }
+
+    regStatus.textContent = `⏳ Registering "${alias}"…`;
+    registerBtn.disabled  = true;
+
+    try {
+      await db.registerRemote(alias, url);
+      const n = await db.count(alias);
+      registered.push({ alias, url, rows: n });
+      updateRegisteredList();
+      // Pre-fill SQL with a useful starter query
+      sqlInput.value = `SELECT * FROM "${alias}" LIMIT 20`;
+      regStatus.textContent = `✓ "${alias}" registered — ${n.toLocaleString()} rows`;
+    } catch (err) {
+      regStatus.textContent = `✗ Failed: ${err.message}`;
+    } finally {
+      registerBtn.disabled = false;
+    }
+  });
+
+  function updateRegisteredList() {
+    if (!registered.length) return;
+    regList.innerHTML = '<table>' +
+      '<thead><tr><th>Alias</th><th>URL</th><th>Rows</th></tr></thead>' +
+      '<tbody>' + registered.map(r =>
+        `<tr>
+           <td><code>${r.alias}</code></td>
+           <td style="font-size:0.8rem;word-break:break-all">${r.url}</td>
+           <td>${r.rows.toLocaleString()}</td>
+         </tr>`
+      ).join('') + '</tbody></table>';
+  }
+
+  runBtn.addEventListener('click', runQuery);
+  sqlInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runQuery();
+  });
+
+  async function runQuery() {
+    errorBox.textContent = '';
+    rowCount.textContent = '';
+    resultEl.innerHTML   = '';
+    try {
+      const rows = await db.query(sqlInput.value.trim());
+      rowCount.textContent =
+        `${rows.length.toLocaleString()} row${rows.length !== 1 ? 's' : ''} returned`;
+      if (!rows.length) { resultEl.textContent = 'No results.'; return; }
+      const cols = Object.keys(rows[0]);
+      const t = document.createElement('table');
+      t.innerHTML =
+        '<thead><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr></thead>' +
+        '<tbody>' + rows.map(r =>
+          '<tr>' + cols.map(c => `<td>${r[c] ?? ''}</td>`).join('') + '</tr>'
+        ).join('') + '</tbody>';
+      resultEl.appendChild(t);
+    } catch (err) {
+      errorBox.textContent = err.message;
+    }
+  }
+</script>
+</body>
+</html>

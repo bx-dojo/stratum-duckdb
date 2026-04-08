@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>stratum-duckdb — Analytical SQL on Static Sites</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav>
+  <span class="brand">🦆 stratum-duckdb</span>
+  <a href="index.html" class="active">Home</a>
+  <a href="viewer.html">File Viewer</a>
+  <a href="query.html">SQL Console</a>
+  <a href="remote.html">Remote Query</a>
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub ↗</a>
+</nav>
+
+<main>
+  <section class="hero">
+    <h1>stratum-duckdb</h1>
+    <p class="lead">
+      Run full analytical SQL against <strong>Parquet, CSV, and JSON</strong>
+      files on any static website. Powered by DuckDB WASM — no server required.
+      Part of the <strong>Stratum</strong> toolkit for research data publishing.
+    </p>
+    <div class="badges">
+      <span class="badge">DuckDB WASM</span>
+      <span class="badge">Parquet native</span>
+      <span class="badge teal">Remote file queries</span>
+      <span class="badge teal">Window functions</span>
+      <span class="badge">No server</span>
+      <span class="badge">Quarto / OJS ready</span>
+    </div>
+  </section>
+
+  <!-- Live demo ─────────────────────────────────────────────────────────── -->
+  <section class="card">
+    <h2>Live demo</h2>
+    <p>Loading <code>countries.csv</code>, <code>languages.csv</code>, and
+       <code>indicators.csv</code> from this site and joining them with DuckDB
+       entirely in your browser.</p>
+
+    <div id="status" class="status loading">
+      ⏳ Initialising DuckDB WASM…
+      <div class="progress"><div class="progress-bar" id="pbar" style="width:0%"></div></div>
+    </div>
+
+    <div id="demo-out" style="display:none">
+      <h3>Top 8 countries by GDP (USD bn)</h3>
+      <div class="overflow" id="gdp-out"></div>
+
+      <h3 style="margin-top:1.25rem">
+        Life expectancy vs internet access — 2022
+        <small style="font-weight:400;color:var(--muted)">(JOIN across two files)</small>
+      </h3>
+      <div class="overflow" id="join-out"></div>
+
+      <h3 style="margin-top:1.25rem">Official languages per country</h3>
+      <div class="overflow" id="lang-out"></div>
+    </div>
+  </section>
+
+  <!-- Stratum comparison ──────────────────────────────────────────────────── -->
+  <section class="card">
+    <h2>Stratum toolkit — choosing the right library</h2>
+    <table class="cmp">
+      <thead>
+        <tr>
+          <th>Feature</th>
+          <th>stratum-sqlite</th>
+          <th>stratum-duckdb</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>File format</td><td>.sqlite</td><td>.parquet, .csv, .json</td></tr>
+        <tr><td>Database style</td><td>Transactional (OLTP)</td><td>Analytical (OLAP)</td></tr>
+        <tr><td>Window functions</td><td class="no">Limited</td><td class="yes">Full</td></tr>
+        <tr><td>Remote file query without full download</td><td class="no">No</td><td class="yes">Yes — HTTP range</td></tr>
+        <tr><td>Join across multiple remote files</td><td class="no">No</td><td class="yes">Yes</td></tr>
+        <tr><td>WASM bundle size</td><td>~1 MB</td><td>~6 MB</td></tr>
+        <tr><td>Best dataset size</td><td>Small–medium (&lt;100 MB)</td><td>Medium–large (GB+)</td></tr>
+        <tr><td>Native research repo format</td><td class="no">No</td><td class="yes">Parquet (Zenodo, HF, AWS)</td></tr>
+        <tr><td>R / Python interop</td><td>RSQLite, DBI</td><td>arrow, duckdb packages</td></tr>
+        <tr><td>Browser Cache API</td><td class="yes">Built-in</td><td class="yes">Built-in</td></tr>
+        <tr><td>Quarto / OJS compatible</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      </tbody>
+    </table>
+    <p style="margin-top:0.75rem;font-size:0.9rem;color:var(--muted)">
+      <strong>Rule of thumb:</strong> use <em>stratum-sqlite</em> when your data
+      is already a SQLite file or is small and relational. Use <em>stratum-duckdb</em>
+      when you need analytical queries, Parquet files, or data too large to
+      download in full.
+    </p>
+  </section>
+
+  <!-- Quick start ─────────────────────────────────────────────────────────── -->
+  <section class="card">
+    <h2>Quick start — plain HTML</h2>
+    <pre><code>&lt;!-- DuckDB WASM (self-hosted — see README for download instructions) --&gt;
+&lt;script src="libs/duckdb/duckdb-browser-mvp.js"&gt;&lt;/script&gt;
+&lt;script src="libs/duckdb/stratum-duckdb.umd.js"&gt;&lt;/script&gt;
+
+&lt;script type="module"&gt;
+  const db = await StratumDuckDB.open({
+    duckdbPath: "libs/duckdb/",
+  });
+
+  // Register local files once
+  await db.registerFile("countries",  "data/countries.parquet");
+  await db.registerFile("indicators", "data/indicators.parquet");
+
+  // Full analytical SQL — including window functions
+  const rows = await db.query(`
+    SELECT
+      c.name,
+      i.life_expectancy,
+      RANK() OVER (ORDER BY i.life_expectancy DESC) AS rank
+    FROM countries c
+    JOIN indicators i ON c.iso3 = i.country_iso
+    WHERE i.year = 2022
+    ORDER BY rank
+  `);
+&lt;/script&gt;</code></pre>
+  </section>
+
+  <section class="card">
+    <h2>Remote file query — no registration needed</h2>
+    <pre><code>// Query a Parquet file on GitHub Releases or Zenodo directly.
+// DuckDB uses HTTP range requests — it only downloads the columns it needs.
+const rows = await db.query(`
+  SELECT country_iso, AVG(life_expectancy) AS avg_life
+  FROM 'https://github.com/org/repo/releases/download/v1/indicators.parquet'
+  WHERE year = 2022
+  GROUP BY country_iso
+  ORDER BY avg_life DESC
+  LIMIT 10
+`);</code></pre>
+  </section>
+</main>
+
+<footer>
+  <p>stratum-duckdb — part of the
+  <a href="https://github.com/bx-dojo/stratum-duckdb">Stratum toolkit</a>
+  — MIT license</p>
+</footer>
+
+<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
+<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
+
+<script type="module">
+  const statusEl = document.getElementById('status');
+  const pbar     = document.getElementById('pbar');
+  const demoOut  = document.getElementById('demo-out');
+  let   loaded   = 0;
+
+  function tick() { pbar.style.width = Math.min(loaded += 25, 90) + '%'; }
+
+  try {
+    tick();
+    const db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
+    tick();
+
+    await db.registerFile('countries',  'data/countries.csv');
+    tick();
+    await db.registerFile('languages',  'data/languages.csv');
+    await db.registerFile('indicators', 'data/indicators.csv');
+    tick();
+
+    pbar.style.width = '100%';
+    statusEl.className = 'status ok';
+    statusEl.textContent = '✓ DuckDB ready — data loaded from local CSV files';
+    demoOut.style.display = '';
+
+    renderTable(document.getElementById('gdp-out'), await db.query(
+      `SELECT name, region, gdp_usd_bn AS "GDP (USD bn)"
+       FROM countries ORDER BY gdp_usd_bn DESC LIMIT 8`
+    ));
+
+    renderTable(document.getElementById('join-out'), await db.query(
+      `SELECT c.name, c.region,
+              ROUND(i.life_expectancy,1) AS life_expectancy,
+              ROUND(i.internet_pct,1)   AS internet_pct_2022
+       FROM countries c
+       JOIN indicators i ON c.iso3 = i.country_iso AND i.year = 2022
+       ORDER BY i.life_expectancy DESC`
+    ));
+
+    renderTable(document.getElementById('lang-out'), await db.query(
+      `SELECT c.name AS country,
+              STRING_AGG(l.language, ', ') FILTER (WHERE l.official = 1)
+                AS official_languages
+       FROM countries c
+       JOIN languages l ON c.iso3 = l.country_iso
+       GROUP BY c.name ORDER BY c.name`
+    ));
+
+  } catch (err) {
+    statusEl.className = 'status error';
+    statusEl.textContent = '✗ ' + err.message;
+    console.error(err);
+  }
+
+  function renderTable(el, rows) {
+    if (!rows.length) { el.textContent = 'No results.'; return; }
+    const cols = Object.keys(rows[0]);
+    const t = document.createElement('table');
+    t.innerHTML =
+      '<thead><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr></thead>' +
+      '<tbody>' + rows.map(r =>
+        '<tr>' + cols.map(c => `<td>${r[c] ?? ''}</td>`).join('') + '</tr>'
+      ).join('') + '</tbody>';
+    el.appendChild(t);
+  }
+</script>
+</body>
+</html>

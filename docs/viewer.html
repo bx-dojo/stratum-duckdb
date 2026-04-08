@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>File Viewer — stratum-duckdb</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav>
+  <span class="brand">🦆 stratum-duckdb</span>
+  <a href="index.html">Home</a>
+  <a href="viewer.html" class="active">File Viewer</a>
+  <a href="query.html">SQL Console</a>
+  <a href="remote.html">Remote Query</a>
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub ↗</a>
+</nav>
+
+<main>
+  <h1>File Viewer</h1>
+  <p>Browse all registered data files with pagination.
+     Same DuckDB instance as the home page — no re-initialisation.</p>
+
+  <div id="status" class="status loading">⏳ Initialising DuckDB WASM…</div>
+
+  <div id="ui" style="display:none">
+    <div class="controls">
+      <label>File:
+        <select id="file-select"></select>
+      </label>
+      <label>Rows per page:
+        <select id="page-size">
+          <option>10</option><option selected>20</option>
+          <option>50</option><option>100</option>
+        </select>
+      </label>
+      <span id="page-info" style="color:var(--muted);font-size:0.9rem"></span>
+      <button id="btn-prev">◀ Prev</button>
+      <button id="btn-next">Next ▶</button>
+    </div>
+
+    <!-- Schema info -->
+    <div id="schema-area" style="margin-bottom:1rem"></div>
+
+    <div class="overflow" id="table-area"></div>
+  </div>
+</main>
+
+<footer>
+  <p>stratum-duckdb — MIT license —
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub</a></p>
+</footer>
+
+<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
+<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
+
+<script type="module">
+  const statusEl   = document.getElementById('status');
+  const uiEl       = document.getElementById('ui');
+  const fileSelect = document.getElementById('file-select');
+  const pageSizeEl = document.getElementById('page-size');
+  const pageInfoEl = document.getElementById('page-info');
+  const prevBtn    = document.getElementById('btn-prev');
+  const nextBtn    = document.getElementById('btn-next');
+  const schemaEl   = document.getElementById('schema-area');
+  const tableEl    = document.getElementById('table-area');
+
+  const FILES = [
+    { alias: 'countries',  path: 'data/countries.csv'  },
+    { alias: 'languages',  path: 'data/languages.csv'  },
+    { alias: 'indicators', path: 'data/indicators.csv' },
+  ];
+
+  let db, currentPage = 1, pageSize = 20, totalRows = 0;
+
+  try {
+    db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
+
+    for (const f of FILES) {
+      await db.registerFile(f.alias, f.path);
+      const opt = document.createElement('option');
+      opt.value = opt.textContent = f.alias;
+      fileSelect.appendChild(opt);
+    }
+
+    statusEl.className = 'status ok';
+    statusEl.textContent = '✓ DuckDB ready — ' + FILES.length + ' files registered';
+    uiEl.style.display = '';
+    await renderPage();
+
+  } catch (err) {
+    statusEl.className = 'status error';
+    statusEl.textContent = '✗ ' + err.message;
+    console.error(err);
+  }
+
+  fileSelect.addEventListener('change', async () => { currentPage = 1; await renderPage(); });
+  pageSizeEl.addEventListener('change', async () => {
+    pageSize = Number(pageSizeEl.value); currentPage = 1; await renderPage();
+  });
+  prevBtn.addEventListener('click', async () => {
+    if (currentPage > 1) { currentPage--; await renderPage(); }
+  });
+  nextBtn.addEventListener('click', async () => {
+    const max = Math.ceil(totalRows / pageSize);
+    if (currentPage < max) { currentPage++; await renderPage(); }
+  });
+
+  async function renderPage() {
+    const name = fileSelect.value;
+    if (!name) return;
+
+    // Schema
+    const cols = await db.describe(name);
+    schemaEl.innerHTML = '<div class="schema-grid"><div class="schema-card">' +
+      `<h4>${name}</h4><ul>` +
+      cols.map(c =>
+        `<li>${c.column_name} <span class="type">${c.column_type}</span></li>`
+      ).join('') +
+      '</ul></div></div>';
+
+    // Count
+    totalRows = await db.count(name);
+    const maxPage = Math.ceil(totalRows / pageSize) || 1;
+    if (currentPage > maxPage) currentPage = maxPage;
+
+    pageInfoEl.textContent =
+      `Page ${currentPage} / ${maxPage}  (${totalRows.toLocaleString()} rows)`;
+    prevBtn.disabled = currentPage <= 1;
+    nextBtn.disabled = currentPage >= maxPage;
+
+    const offset = (currentPage - 1) * pageSize;
+    const rows = await db.query(
+      `SELECT * FROM "${name}" LIMIT ${pageSize} OFFSET ${offset}`
+    );
+    renderTable(rows);
+  }
+
+  function renderTable(rows) {
+    tableEl.innerHTML = '';
+    if (!rows.length) { tableEl.textContent = 'No rows.'; return; }
+    const cols = Object.keys(rows[0]);
+    const t = document.createElement('table');
+    t.innerHTML =
+      '<thead><tr>' + cols.map(c => `<th>${c}</th>`).join('') + '</tr></thead>' +
+      '<tbody>' + rows.map(r =>
+        '<tr>' + cols.map(c => `<td>${r[c] ?? ''}</td>`).join('') + '</tr>'
+      ).join('') + '</tbody>';
+    tableEl.appendChild(t);
+  }
+</script>
+</body>
+</html>

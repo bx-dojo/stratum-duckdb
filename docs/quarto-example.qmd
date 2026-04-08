@@ -1,0 +1,144 @@
+---
+title: "Country Indicators — Analytical Viewer"
+format:
+  html:
+    page-layout: full
+---
+
+This page runs full analytical SQL against Parquet files using DuckDB WASM
+entirely in the browser. No server required. The files are fetched from this
+same site on first load.
+
+```{=html}
+<style>
+figure { width: 100%; max-width: 100%; }
+figure > div { width: 100%; overflow-x: auto; }
+table { width: 100%; }
+</style>
+```
+
+```{ojs}
+//| panel: sidebar
+
+// ── 1. Initialise DuckDB ───────────────────────────────────────────────────
+// window._duckdbReady and window._dataRoot are set by _duckdb-init.html,
+// which is injected into every page via _quarto.yml.
+db = {
+  const { db: rawDb } = await window._duckdbReady;
+  const conn = await rawDb.connect();
+
+  // Performance settings for a read-only analytical workload
+  await conn.query("SET memory_limit='512MB'");
+  await conn.query("SET threads=2");
+
+  // ── Register data files ────────────────────────────────────────────────
+  // Each file is fetched once and buffered in DuckDB's virtual filesystem.
+  async function reg(alias, file) {
+    const url  = window._dataRoot + file;
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`Failed to fetch ${url}: ${resp.status}`);
+    const ext = file.split('.').pop();
+    await rawDb.registerFileBuffer(`${alias}.${ext}`,
+                                   new Uint8Array(await resp.arrayBuffer()));
+    await conn.query(
+      `CREATE OR REPLACE VIEW "${alias}" AS SELECT * FROM '${alias}.${ext}'`
+    );
+  }
+
+  await reg('countries',  'countries.parquet');
+  await reg('languages',  'languages.parquet');
+  await reg('indicators', 'indicators.parquet');
+
+  // Return a query wrapper that converts Arrow → plain objects
+  return {
+    query: async (sql) => {
+      const res    = await conn.query(sql);
+      const schema = res.schema.fields.map(f => f.name);
+      return res.toArray().map(row =>
+        Object.fromEntries(
+          schema.map(c => {
+            const v = row[c];
+            return [c, typeof v === 'bigint' ? Number(v) : v];
+          })
+        )
+      );
+    },
+    count: async (name) => {
+      const r = await conn.query(`SELECT COUNT(*) AS n FROM "${name}"`);
+      return Number(r.toArray()[0].n);
+    }
+  };
+}
+
+// ── 2. Controls ────────────────────────────────────────────────────────────
+viewof selected_year = Inputs.select([2022, 2021], {
+  label: "Year:",
+  value: 2022
+})
+
+viewof selected_region = Inputs.select(
+  ["All", "Europe", "Americas", "Asia", "Africa", "Oceania"],
+  { label: "Region:", value: "All" }
+)
+
+viewof pageSize = Inputs.select([10, 20, 50], {
+  label: "Rows per page:",
+  value: 20
+})
+```
+
+```{ojs}
+//| panel: fill
+
+// ── 3. Build WHERE clause ──────────────────────────────────────────────────
+region_filter = selected_region === "All"
+  ? ""
+  : `AND c.region = '${selected_region}'`
+
+// ── 4. Count and paginate ──────────────────────────────────────────────────
+count_sql = `
+  SELECT COUNT(*) AS n
+  FROM countries c
+  JOIN indicators i ON c.iso3 = i.country_iso AND i.year = ${selected_year}
+  WHERE 1=1 ${region_filter}
+`
+count_result = db.query(count_sql)
+total_rows   = (await count_result)[0].n
+max_page     = Math.ceil(total_rows / pageSize) || 1
+
+viewof currentPage = Inputs.range([1, max_page], {
+  label: "Page:",
+  step: 1,
+  value: 1
+})
+
+md`**Page ${currentPage}** of ${max_page} &nbsp;*(${total_rows} countries)*`
+
+// ── 5. Main query — window function shows world rank ──────────────────────
+offset = (currentPage - 1) * pageSize
+
+data_paged = db.query(`
+  WITH ranked AS (
+    SELECT
+      c.name,
+      c.region,
+      c.subregion,
+      ROUND(i.life_expectancy, 1)  AS life_expectancy,
+      ROUND(i.internet_pct, 1)     AS internet_pct,
+      ROUND(i.literacy_pct, 1)     AS literacy_pct,
+      RANK() OVER (ORDER BY i.life_expectancy DESC) AS world_rank
+    FROM countries c
+    JOIN indicators i ON c.iso3 = i.country_iso AND i.year = ${selected_year}
+    WHERE 1=1 ${region_filter}
+  )
+  SELECT * FROM ranked
+  ORDER BY world_rank
+  LIMIT ${pageSize} OFFSET ${offset}
+`)
+
+// ── 6. Display ─────────────────────────────────────────────────────────────
+Inputs.table(await data_paged, {
+  layout: "auto",
+  rows: pageSize
+})
+```
