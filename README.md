@@ -47,9 +47,27 @@ Browser                                     Remote server (GitHub / Zenodo / S3)
 
 ## Quick start
 
-### Option A — Self-hosted (recommended, no CDN dependency)
+### For the demo site (local preview)
 
-**Step 1:** Download the two self-hosted binary files into your project:
+The fastest way to get the demo running locally is the included setup script:
+
+```bash
+git clone https://github.com/bx-dojo/stratum-duckdb
+cd stratum-duckdb
+node build.mjs          # build the library
+bash setup.sh           # download the two DuckDB binary files
+python3 -m http.server 8000 --directory docs
+# open http://localhost:8000
+```
+
+`setup.sh` downloads `duckdb-browser-mvp.worker.js` and `duckdb-mvp.wasm`
+from jsDelivr into `docs/libs/duckdb/` and copies the built library there.
+These two binary files are in `.gitignore` — the CI pipeline downloads them
+fresh on every deploy.
+
+### Option A — Self-hosted (for your own project)
+
+**Step 1:** Download the two binary files into your project:
 
 ```bash
 mkdir -p libs/duckdb
@@ -65,7 +83,7 @@ curl -sSfL "$BASE/duckdb-mvp.wasm"              -o libs/duckdb/duckdb-mvp.wasm
 > need to be self-hosted.
 
 **Step 2:** Download `stratum-duckdb.esm.js` from the
-[Releases page](https://github.com/YOUR_USERNAME/stratum-duckdb/releases) and
+[Releases page](https://github.com/bx-dojo/stratum-duckdb/releases) and
 place it alongside the DuckDB files.
 
 **Step 3:** Use in your HTML:
@@ -312,7 +330,7 @@ for table in ["countries", "indicators"]:
 ## Developing this library
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/stratum-duckdb
+git clone https://github.com/bx-dojo/stratum-duckdb
 cd stratum-duckdb
 
 # Build dist bundles
@@ -323,12 +341,8 @@ python3 scripts/create_demo_data.py
 # or
 Rscript scripts/create_demo_data.R
 
-# Download DuckDB binary files locally for preview (only 2 files needed)
-mkdir -p docs/libs/duckdb
-BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/dist"
-curl -sSfL "$BASE/duckdb-browser-mvp.worker.js" -o docs/libs/duckdb/duckdb-browser-mvp.worker.js
-curl -sSfL "$BASE/duckdb-mvp.wasm"              -o docs/libs/duckdb/duckdb-mvp.wasm
-cp dist/stratum-duckdb.esm.js docs/libs/duckdb/
+# Download the two DuckDB binary files and copy the built library (one command)
+bash setup.sh
 
 # Serve demo site
 python3 -m http.server 8000 --directory docs

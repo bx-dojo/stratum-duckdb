@@ -1,8 +1,9 @@
-/* stratum-duckdb v1.0.0 | MIT | https://github.com/YOUR_USERNAME/stratum-duckdb */
+/* stratum-duckdb v0.1.0 | MIT | https://github.com/bx-dojo/stratum-duckdb */
 (function (global, factory) {
-  typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
-  (global = typeof globalThis !== 'undefined' ? globalThis : global || self,
-   global.StratumDuckDB = factory());
+  typeof exports === 'object' && typeof module !== 'undefined'
+    ? module.exports = factory()
+    : (global = typeof globalThis !== 'undefined' ? globalThis : global || self,
+       global.StratumDuckDB = factory());
 })(this, function () {
   'use strict';
 /**
@@ -30,11 +31,16 @@
  * @license MIT
  */
 
-// ── DuckDB WASM CDN (ES module — loaded via dynamic import) ─────────────────
-// jsDelivr serves the DuckDB ES module. This ~100 KB JS file cannot be
-// downloaded and served as a plain script tag; it must be imported as a module.
-// Only the .worker.js and .wasm binary files are downloaded locally.
-const DUCKDB_ESM_CDN = 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/+esm';
+// ── DuckDB WASM version — MUST match the version in setup.sh ───────────────
+// The `latest` npm tag for @duckdb/duckdb-wasm often points to a dev/pre-release
+// build. Loading the main JS module from an unversioned CDN URL while the local
+// worker and WASM files are from a different release causes a WASM ABI mismatch
+// (_setThrew is not defined). We pin ALL components to the same stable version.
+//
+// To upgrade: update DUCKDB_VERSION here AND in setup.sh, then run:
+//   node build.mjs && bash setup.sh
+const DUCKDB_VERSION = '1.29.0';
+const DUCKDB_ESM_CDN = `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${DUCKDB_VERSION}/+esm`;
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
@@ -253,38 +259,44 @@ class Database {
  * );
  */
 async function open(options = {}) {
-  // ── 1. Load DuckDB main module from jsDelivr CDN via dynamic import() ──────
-  // The DuckDB main module is an ES module and cannot be served as a plain
-  // <script> tag — this is a DuckDB WASM design constraint, not a stratum
-  // limitation. Dynamic import() is the officially supported loading method
-  // for static sites. The module is ~100 KB compressed and CDN-cached.
+  // ── 1. Load DuckDB main module from pinned CDN version ───────────────────
+  // Dynamic import() is the only supported way to load the DuckDB main module
+  // on a static site. The DUCKDB_VERSION constant must match setup.sh.
   const duckdb = await import(DUCKDB_ESM_CDN);
 
-  // ── 2. Resolve bundle URLs ─────────────────────────────────────────────────
-  // If duckdbPath is provided, use local copies of the two binary files.
-  // Otherwise let DuckDB's getJsDelivrBundles() supply both URLs from CDN.
-  let mainModule, mainWorker;
+  // ── 2. Determine which bundle the browser supports (mvp or eh) ────────────
+  // CRITICAL: selectBundle() checks browser WASM capabilities and picks either
+  // the 'mvp' (broad compatibility) or 'eh' (exception-handling, faster on
+  // modern browsers) bundle. The worker, WASM binary, and JS wrapper MUST all
+  // come from the same bundle or you get "_setThrew is not defined".
+  // getJsDelivrBundles() returns version-pinned CDN URLs matching DUCKDB_VERSION.
+  const jsBundles = duckdb.getJsDelivrBundles();
+  const selected  = await duckdb.selectBundle(jsBundles);
+
+  // Extract bundle name ('mvp' or 'eh') from the CDN URL so we can build the
+  // correct local filenames when duckdbPath is provided.
+  const bundleName = selected.mainModule.includes('-eh.') ? 'eh' : 'mvp';
+
+  let mainModule    = selected.mainModule;   // CDN URL by default
+  let mainWorker    = selected.mainWorker;   // CDN URL by default
+  let pthreadWorker = selected.pthreadWorker || null;
 
   if (options.duckdbPath) {
+    // User is self-hosting the binary files. We use the bundle name detected
+    // above to pick the matching local filenames (duckdb-mvp.wasm or
+    // duckdb-eh.wasm, etc.). setup.sh downloads BOTH bundles so the right
+    // one is always present regardless of what selectBundle() picks.
     const base = options.duckdbPath.replace(/\/?$/, '/');
-    // Resolve to an absolute URL so the Worker and WASM loader can reach it
-    // regardless of the page's location.
-    const abs = base.startsWith('http')
+    const abs  = base.startsWith('http')
       ? base
       : new URL(base, window.location.href).href;
-    mainModule = abs + 'duckdb-mvp.wasm';
-    mainWorker = abs + 'duckdb-browser-mvp.worker.js';
-  } else {
-    // Full CDN — DuckDB picks the best bundle (mvp or eh) for this browser
-    const bundles = duckdb.getJsDelivrBundles();
-    const selected = await duckdb.selectBundle(bundles);
-    mainModule = selected.mainModule;
-    mainWorker = selected.mainWorker;
+    mainModule = abs + `duckdb-${bundleName}.wasm`;
+    mainWorker = abs + `duckdb-browser-${bundleName}.worker.js`;
+    // pthreadWorker is only needed for the COI threaded bundle — leave as CDN
+    // URL or null for mvp/eh single-threaded bundles.
   }
 
   // ── 3. Create a same-origin Web Worker via a Blob URL ─────────────────────
-  // Workers must be same-origin. A Blob wrapper lets the real worker script
-  // live on any URL (local path or CDN).
   const workerBlobUrl = URL.createObjectURL(
     new Blob([`importScripts("${mainWorker}");`], { type: 'text/javascript' })
   );
@@ -292,16 +304,19 @@ async function open(options = {}) {
   URL.revokeObjectURL(workerBlobUrl);
 
   // ── 4. Instantiate AsyncDuckDB ────────────────────────────────────────────
+  // Pass pthreadWorker as the second argument — it is null for mvp/eh bundles
+  // but required for the COI threaded bundle.
   const logger = new duckdb.ConsoleLogger();
   const db     = new duckdb.AsyncDuckDB(logger, worker);
-  await db.instantiate(mainModule);
+  await db.instantiate(mainModule, pthreadWorker);
 
   // ── 5. Open connection with read-only analytical defaults ─────────────────
   const conn = await db.connect();
+  // memory_limit is safe to set on the single-threaded mvp/eh bundles.
+  // threads must NOT be set — both bundles are compiled without thread
+  // support and throw "DuckDB was compiled without threads!" if you try.
   await conn.query("SET memory_limit='512MB'");
-  await conn.query("SET threads=2");
 
-  // Determine base path for registerFile() relative path resolution
   const siteRoot = options.siteRoot
     ? options.siteRoot.replace(/\/?$/, '/')
     : new URL('.', window.location.href).href;

@@ -21,7 +21,7 @@
   <a href="viewer.html">File Viewer</a>
   <a href="query.html" class="active">SQL Console</a>
   <a href="remote.html">Remote Query</a>
-  <a href="https://github.com/YOUR_USERNAME/stratum-duckdb">GitHub ↗</a>
+  <a href="https://github.com/bx-dojo/stratum-duckdb">GitHub ↗</a>
 </nav>
 
 <main>
@@ -70,6 +70,19 @@
 
 <script type="module">
   const StratumDuckDB = (await import('./libs/duckdb/stratum-duckdb.esm.js')).default;
+
+  // ── Timeout guard ─────────────────────────────────────────────────────────
+  // If DuckDB doesn't initialise within 20 seconds (e.g. because a binary
+  // file returned 404 and the Worker silently stalled) show a helpful error
+  // instead of hanging forever.
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error(
+      'DuckDB failed to initialise within 20 s. ' +
+      'Most likely cause: duckdb-browser-mvp.worker.js or duckdb-mvp.wasm ' +
+      'is missing from docs/libs/duckdb/. Run: bash setup.sh'
+    )), 20000)
+  );
+
   const statusEl  = document.getElementById('status');
   const uiEl      = document.getElementById('ui');
   const schemaEl  = document.getElementById('schema');
