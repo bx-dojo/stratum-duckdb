@@ -6,6 +6,10 @@ As this project is still in active development, it does not yet strictly adhere 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-04-09
+### Fixed
+- DuckDB js library integration
+
 ## [0.1.0] - 2026-04-09
 ### Added
 - Initial scripts and web pages for DuckDB interface
