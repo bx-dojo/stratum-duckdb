@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'fs';
 
 const pkg    = JSON.parse(readFileSync('./package.json', 'utf8'));
 const src    = readFileSync('./src/index.js', 'utf8');
-const banner = `/* stratum-duckdb v${pkg.version} | MIT | https://github.com/bx-dojo/stratum-duckdb */`;
+const banner = `/* stratum-duckdb v${pkg.version} | MIT | https://github.com/stratum-toolkit/stratum-duckdb */`;
 
 // ── Shared: strip ES module export keywords from declarations ─────────────
 // Removes "export" prefix from function/class/const/let/var so the code

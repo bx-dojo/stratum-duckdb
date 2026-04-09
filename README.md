@@ -52,7 +52,7 @@ Browser                                     Remote server (GitHub / Zenodo / S3)
 The fastest way to get the demo running locally is the included setup script:
 
 ```bash
-git clone https://github.com/bx-dojo/stratum-duckdb
+git clone https://github.com/stratum-toolkit/stratum-duckdb
 cd stratum-duckdb
 node build.mjs          # build the library
 bash setup.sh           # download the two DuckDB binary files
@@ -83,7 +83,7 @@ curl -sSfL "$BASE/duckdb-mvp.wasm"              -o libs/duckdb/duckdb-mvp.wasm
 > need to be self-hosted.
 
 **Step 2:** Download `stratum-duckdb.esm.js` from the
-[Releases page](https://github.com/bx-dojo/stratum-duckdb/releases) and
+[Releases page](https://github.com/stratum-toolkit/stratum-duckdb/releases) and
 place it alongside the DuckDB files.
 
 **Step 3:** Use in your HTML:
@@ -330,7 +330,7 @@ for table in ["countries", "indicators"]:
 ## Developing this library
 
 ```bash
-git clone https://github.com/bx-dojo/stratum-duckdb
+git clone https://github.com/stratum-toolkit/stratum-duckdb
 cd stratum-duckdb
 
 # Build dist bundles
