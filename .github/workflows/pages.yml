@@ -29,17 +29,31 @@ jobs:
       - name: Build library
         run: node build.mjs
 
-      - name: Download sql.js          # stratum-sqlite only — replace with DuckDB steps for stratum-duckdb
+      # Download both mvp and eh DuckDB bundles.
+      # selectBundle() picks the best bundle at runtime based on browser
+      # capabilities (mvp for older browsers, eh for Chrome/Firefox/Safari 2020+).
+      # Both must be present so the correct one is always available.
+      # Version is pinned to match DUCKDB_VERSION in src/index.js.
+      - name: Download DuckDB WASM bundles
         run: |
-          mkdir -p docs/libs/sqljs
-          BASE="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3"
-          curl -sSfL "$BASE/sql-wasm.js"   -o docs/libs/sqljs/sql-wasm.js
-          curl -sSfL "$BASE/sql-wasm.wasm" -o docs/libs/sqljs/sql-wasm.wasm
+          mkdir -p docs/libs/duckdb
+          DUCKDB_VERSION="1.29.0"
+          BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${DUCKDB_VERSION}/dist"
+          for FILE in \
+            duckdb-browser-mvp.worker.js duckdb-mvp.wasm \
+            duckdb-browser-eh.worker.js  duckdb-eh.wasm; do
+            echo "Downloading $FILE…"
+            curl -sSfL --retry 3 "$BASE/$FILE" -o "docs/libs/duckdb/$FILE"
+          done
+          echo "--- downloaded files ---"
+          ls -lh docs/libs/duckdb/
 
-      - name: Copy library into demo site
+      # Copy the ESM build into the demo site.
+      # Pages use dynamic import() so they need the ESM file, not the UMD file.
+      - name: Copy library into demo
         run: |
-          cp dist/stratum-sqlite.umd.js docs/libs/sqljs/stratum-sqlite.umd.js
-          cp dist/stratum-sqlite.esm.js docs/libs/sqljs/stratum-sqlite.esm.js
+          cp dist/stratum-duckdb.esm.js docs/libs/duckdb/stratum-duckdb.esm.js
+          echo "✓  stratum-duckdb.esm.js copied"
 
       - name: Add .nojekyll
         run: touch docs/.nojekyll
