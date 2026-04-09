@@ -5,10 +5,10 @@
   "keywords": ["duckdb", "parquet", "wasm", "static-site", "quarto", "analytical-sql", "stratum"],
   "license": "MIT",
   "author": "Your Name <you@example.com>",
-  "homepage": "https://github.com/bx-dojo/stratum-duckdb#readme",
+  "homepage": "https://github.com/stratum-toolkit/stratum-duckdb#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/bx-dojo/stratum-duckdb.git"
+    "url": "https://github.com/stratum-toolkit/stratum-duckdb.git"
   },
   "type": "module",
   "main":   "dist/stratum-duckdb.umd.js",
