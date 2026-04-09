@@ -146,10 +146,22 @@ const rows = await db.query(`
   — MIT license</p>
 </footer>
 
-<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
-<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
 
 <script type="module">
+  const StratumDuckDB = (await import('./libs/duckdb/stratum-duckdb.esm.js')).default;
+
+  // ── Timeout guard ─────────────────────────────────────────────────────────
+  // If DuckDB doesn't initialise within 20 seconds (e.g. because a binary
+  // file returned 404 and the Worker silently stalled) show a helpful error
+  // instead of hanging forever.
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error(
+      'DuckDB failed to initialise within 20 s. ' +
+      'Most likely cause: duckdb-browser-mvp.worker.js or duckdb-mvp.wasm ' +
+      'is missing from docs/libs/duckdb/. Run: bash setup.sh'
+    )), 20000)
+  );
+
   const statusEl = document.getElementById('status');
   const pbar     = document.getElementById('pbar');
   const demoOut  = document.getElementById('demo-out');
@@ -159,7 +171,10 @@ const rows = await db.query(`
 
   try {
     tick();
-    const db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
+    const db = await Promise.race([
+      StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' }),
+      timeout
+    ]);
     tick();
 
     await db.registerFile('countries',  'data/countries.csv');

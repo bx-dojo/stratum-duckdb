@@ -1,5 +1,5 @@
 <!--
-  _duckdb-init.html
+  _duckdb-init.html  —  Quarto integration for stratum-duckdb
   ─────────────────────────────────────────────────────────────────────────────
   Drop this file in the root of your Quarto project and add to _quarto.yml:
 
@@ -14,67 +14,47 @@
         - data/
         - libs/duckdb/
 
-  Adjust window._dataRoot if your data files are in a different folder.
+  The libs/duckdb/ folder must contain:
+    duckdb-browser-mvp.worker.js   (downloaded from jsDelivr, ~800 KB)
+    duckdb-mvp.wasm                (downloaded from jsDelivr, ~5.5 MB)
+    stratum-duckdb.esm.js          (from stratum-duckdb releases)
+
+  The DuckDB main JS module is loaded from jsDelivr CDN at runtime via
+  dynamic import() — this is the officially supported approach for static
+  sites. Only the two binary files above need to be self-hosted.
+
+  Download the binary files once (run from your project root):
+    BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/dist"
+    curl -sSfL "$BASE/duckdb-browser-mvp.worker.js" -o libs/duckdb/duckdb-browser-mvp.worker.js
+    curl -sSfL "$BASE/duckdb-mvp.wasm"              -o libs/duckdb/duckdb-mvp.wasm
   ─────────────────────────────────────────────────────────────────────────────
 -->
-<script>
-(function () {
+<script type="module">
+(async function () {
   'use strict';
 
   // Detect how deep the current page sits below the site root.
-  // Works for pages at any depth: /  /section/  /a/b/c/
-  var siteLibScript = document.querySelector('script[src*="site_libs/"]');
-  var root = siteLibScript
+  // Quarto injects site_libs/ scripts with a src relative to the page depth.
+  // Reading that prefix gives a universal path back to the root that works
+  // for pages at any depth:  /  /section/  /a/b/c/
+  const siteLibScript = document.querySelector('script[src*="site_libs/"]');
+  const root = siteLibScript
     ? siteLibScript.getAttribute('src').replace(/site_libs\/.*$/, '')
     : '';
 
   // ── Configure these to match your project layout ──────────────────────────
-  window._duckdbBase = root + 'libs/duckdb/';   // DuckDB WASM files
+  window._duckdbBase = root + 'libs/duckdb/';   // folder with worker.js + .wasm
   window._dataRoot   = root + 'data/';           // your data files
   // ─────────────────────────────────────────────────────────────────────────
 
-  // Initialise DuckDB WASM and expose the result as a Promise so that OJS
-  // cells can simply `await window._duckdbReady` without timing concerns.
-  window._duckdbReady = new Promise(function (resolve, reject) {
-    var s = document.createElement('script');
-    s.src = window._duckdbBase + 'duckdb-browser-mvp.js';
+  // Expose the initialised StratumDuckDB as a Promise so OJS cells can
+  // simply `await window._stratumDuckDB` without worrying about timing.
+  window._stratumDuckDB = (async () => {
+    // stratum-duckdb is an ES module — load it via dynamic import()
+    const StratumDuckDB = (await import(window._duckdbBase + 'stratum-duckdb.esm.js')).default;
+    // open() with local worker + wasm; main DuckDB module loads from CDN
+    return StratumDuckDB.open({ duckdbPath: window._duckdbBase });
+  })();
 
-    s.onload = function () {
-      var lib = window.duckdb;
-      if (!lib) {
-        reject(new Error('stratum-duckdb: duckdb-browser-mvp.js loaded but window.duckdb is not set'));
-        return;
-      }
-
-      // The DuckDB Web Worker must be same-origin.
-      // We create it from a Blob that importScripts() the real worker URL,
-      // which may be on any host (same-site or CDN).
-      var workerUrl = URL.createObjectURL(
-        new Blob(
-          ['importScripts("' + window._duckdbBase + 'duckdb-browser-mvp.worker.js");'],
-          { type: 'text/javascript' }
-        )
-      );
-      var worker = new Worker(workerUrl);
-      URL.revokeObjectURL(workerUrl);
-
-      var db = new lib.AsyncDuckDB(new lib.ConsoleLogger(), worker);
-
-      db.instantiate(window._duckdbBase + 'duckdb-mvp.wasm')
-        .then(function () {
-          resolve({ lib: lib, db: db });
-        })
-        .catch(reject);
-    };
-
-    s.onerror = function () {
-      reject(new Error(
-        'stratum-duckdb: failed to load DuckDB from ' + s.src +
-        ' — check that libs/duckdb/ is listed under project.resources in _quarto.yml'
-      ));
-    };
-
-    document.head.appendChild(s);
-  });
 }());
 </script>
