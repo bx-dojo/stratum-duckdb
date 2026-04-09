@@ -155,15 +155,13 @@ class Database {
    */
   async registerRemote(alias, url) {
     if (this._registered.has(alias)) return;
-    // DuckDB HTTP protocol: fetch via range requests, no full download
-    await this._db.registerFileURL(
-      `${alias}_remote`,
-      url,
-      4,    // DuckDBDataProtocol.HTTP = 4
-      false // allowFallback
-    );
+    // Embed the URL directly in the VIEW definition rather than using
+    // registerFileURL() + a VFS name. The registerFileURL() API takes a
+    // DuckDBDataProtocol enum constant that changed between versions, making
+    // it fragile. DuckDB WASM handles https:// URLs natively in FROM clauses
+    // via its built-in httpfs layer — no VFS registration needed.
     await this._conn.query(
-      `CREATE OR REPLACE VIEW "${alias}" AS SELECT * FROM '${alias}_remote'`
+      `CREATE OR REPLACE VIEW "${alias}" AS SELECT * FROM '${url}'`
     );
     this._registered.add(alias);
   }
