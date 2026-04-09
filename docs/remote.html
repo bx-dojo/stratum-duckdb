@@ -7,8 +7,9 @@
   <link rel="stylesheet" href="css/style.css">
   <style>
     .url-box { display: flex; gap: 0.5rem; align-items: flex-start; margin-bottom: 0.75rem; }
-    .url-box input { flex: 1; padding: 0.4rem 0.65rem; border: 1px solid var(--border);
+    .url-box input { padding: 0.4rem 0.65rem; border: 1px solid var(--border);
                      border-radius: 5px; font-family: var(--mono); font-size: 0.88rem; }
+    .url-box input#remote-url { flex: 1; }
     .info-box { background: #ebf8ff; border: 1px solid #bee3f8;
                 border-radius: var(--radius); padding: 0.75rem 1rem;
                 font-size: 0.9rem; margin-bottom: 1rem; }
@@ -49,7 +50,7 @@
          register it under an alias you choose and make it available for SQL.</p>
 
       <div class="url-box">
-        <input id="remote-alias" placeholder="alias  e.g. indicators" style="max-width:160px">
+        <input id="remote-alias" placeholder="alias (e.g. indicators)" size="23">
         <input id="remote-url"
                placeholder="https://…/file.parquet  or  .csv  or  .json"
                value="https://raw.githubusercontent.com/bx-dojo/stratum-duckdb/main/docs/data/countries.csv">
