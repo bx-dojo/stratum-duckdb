@@ -1,15 +1,15 @@
 node_modules/
 *.log
 
-# DuckDB WASM binaries — downloaded by CI, never committed
-docs/libs/duckdb/duckdb-browser-mvp.js
+# DuckDB binary files — downloaded by CI/setup.sh, never committed.
+# Both mvp and eh bundles are needed: selectBundle() picks the right one
+# at runtime based on browser capabilities.
 docs/libs/duckdb/duckdb-browser-mvp.worker.js
 docs/libs/duckdb/duckdb-mvp.wasm
-docs/libs/duckdb/duckdb-browser-eh.js
 docs/libs/duckdb/duckdb-browser-eh.worker.js
 docs/libs/duckdb/duckdb-eh.wasm
 
-# Keep the stratum-duckdb library (built from src/)
+# Keep the stratum-duckdb library (built from src/ and committed)
 !docs/libs/duckdb/stratum-duckdb.umd.js
 !docs/libs/duckdb/stratum-duckdb.esm.js
 

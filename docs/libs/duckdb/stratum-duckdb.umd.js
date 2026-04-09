@@ -1,8 +1,9 @@
 /* stratum-duckdb v0.1.0 | MIT | https://github.com/bx-dojo/stratum-duckdb */
 (function (global, factory) {
-  typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory() :
-  (global = typeof globalThis !== 'undefined' ? globalThis : global || self,
-   global.StratumDuckDB = factory());
+  typeof exports === 'object' && typeof module !== 'undefined'
+    ? module.exports = factory()
+    : (global = typeof globalThis !== 'undefined' ? globalThis : global || self,
+       global.StratumDuckDB = factory());
 })(this, function () {
   'use strict';
 /**
@@ -20,46 +21,28 @@
  *  - Join across multiple remote files in one query
  *  - Suitable for large datasets (hundreds of MB to GB)
  *
+ * Architecture note — why DuckDB loads differently from sql.js:
+ *  The DuckDB WASM main module is an ES module that cannot be served as a
+ *  plain <script> tag. It is always loaded via dynamic import() from jsDelivr
+ *  CDN (~100 KB compressed). Only the two binary companion files
+ *  (duckdb-browser-mvp.worker.js and duckdb-mvp.wasm, ~6 MB total) need to
+ *  be self-hosted. This is the officially supported approach for static sites.
+ *
  * @license MIT
  */
 
-// ── DuckDB WASM bundle URLs ──────────────────────────────────────────────────
-// Two bundles are available:
-//   mvp  – broadest browser compatibility (no WASM exceptions)
-//   eh   – exception handling, better error messages, slightly faster
-// We default to mvp for maximum compatibility. Override with duckdbPath option.
-const DUCKDB_CDN = 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist/';
-
-const BUNDLES = {
-  mvp: {
-    mainModule:   'duckdb-mvp.wasm',
-    mainWorker:   'duckdb-browser-mvp.worker.js',
-    module:       'duckdb-browser-mvp.mjs',        // not used — loaded via UMD
-  },
-  eh: {
-    mainModule:   'duckdb-eh.wasm',
-    mainWorker:   'duckdb-browser-eh.worker.js',
-    module:       'duckdb-browser-eh.mjs',
-  },
-};
+// ── DuckDB WASM version — MUST match the version in setup.sh ───────────────
+// The `latest` npm tag for @duckdb/duckdb-wasm often points to a dev/pre-release
+// build. Loading the main JS module from an unversioned CDN URL while the local
+// worker and WASM files are from a different release causes a WASM ABI mismatch
+// (_setThrew is not defined). We pin ALL components to the same stable version.
+//
+// To upgrade: update DUCKDB_VERSION here AND in setup.sh, then run:
+//   node build.mjs && bash setup.sh
+const DUCKDB_VERSION = '1.29.0';
+const DUCKDB_ESM_CDN = `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${DUCKDB_VERSION}/+esm`;
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
-
-/**
- * Inject a <script> tag and return a promise that resolves when loaded.
- * Skips if already present.
- */
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
-    const s = document.createElement('script');
-    s.src = src;
-    s.crossOrigin = 'anonymous';
-    s.onload  = resolve;
-    s.onerror = () => reject(new Error(`stratum-duckdb: failed to load ${src}`));
-    document.head.appendChild(s);
-  });
-}
 
 /**
  * Convert an Apache Arrow Table (returned by DuckDB) to an array of
@@ -179,15 +162,13 @@ class Database {
    */
   async registerRemote(alias, url) {
     if (this._registered.has(alias)) return;
-    // DuckDB HTTP protocol: fetch via range requests, no full download
-    await this._db.registerFileURL(
-      `${alias}_remote`,
-      url,
-      4,    // DuckDBDataProtocol.HTTP = 4
-      false // allowFallback
-    );
+    // Embed the URL directly in the VIEW definition rather than using
+    // registerFileURL() + a VFS name. The registerFileURL() API takes a
+    // DuckDBDataProtocol enum constant that changed between versions, making
+    // it fragile. DuckDB WASM handles https:// URLs natively in FROM clauses
+    // via its built-in httpfs layer — no VFS registration needed.
     await this._conn.query(
-      `CREATE OR REPLACE VIEW "${alias}" AS SELECT * FROM '${alias}_remote'`
+      `CREATE OR REPLACE VIEW "${alias}" AS SELECT * FROM '${url}'`
     );
     this._registered.add(alias);
   }
@@ -236,89 +217,109 @@ class Database {
 
 /**
  * @typedef {Object} OpenOptions
- * @property {string} [duckdbPath]  - Base path/URL for DuckDB WASM files.
- *                                    Defaults to jsDelivr CDN.
- *                                    Set to "libs/duckdb/" when self-hosting.
- * @property {'mvp'|'eh'} [bundle] - WASM bundle variant. Default: 'mvp'.
- *                                    'eh' gives better error messages.
- * @property {string} [siteRoot]   - Base URL for resolving relative file paths
- *                                   in registerFile(). Defaults to location.origin.
+ * @property {string} [duckdbPath] - Path to the folder containing the two
+ *                                   self-hosted binary files:
+ *                                     duckdb-browser-mvp.worker.js
+ *                                     duckdb-mvp.wasm
+ *                                   e.g. "libs/duckdb/" or an absolute URL.
+ *                                   When omitted, both binaries are loaded
+ *                                   from jsDelivr CDN automatically.
+ * @property {string} [siteRoot]  - Base URL prepended when resolving relative
+ *                                  paths in registerFile(). Defaults to
+ *                                  window.location.origin + pathname directory.
  */
 
 /**
  * Initialise a DuckDB WASM instance and return a Database ready to query.
  *
+ * The DuckDB main JS module is always loaded from jsDelivr CDN via dynamic
+ * import() — this is the officially supported approach for static sites.
+ * Only the two companion binary files (.worker.js + .wasm, ~6 MB total) need
+ * to be self-hosted when duckdbPath is provided.
+ *
  * @param {OpenOptions} options
  * @returns {Promise<Database>}
  *
- * @example <caption>Self-hosted (recommended)</caption>
+ * @example <caption>Self-hosted worker + wasm (recommended for production)</caption>
  * const db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
  * await db.registerFile('countries', 'data/countries.parquet');
  * const rows = await db.query('SELECT * FROM countries');
  *
- * @example <caption>Remote file — no registration needed</caption>
- * const db = await StratumDuckDB.open({ duckdbPath: 'libs/duckdb/' });
- * const rows = await db.query(`
- *   SELECT * FROM 'https://example.com/big-dataset.parquet' LIMIT 100
- * `);
+ * @example <caption>Full CDN — nothing to download locally</caption>
+ * const db = await StratumDuckDB.open();
+ * await db.registerFile('countries', 'data/countries.csv');
+ * const rows = await db.query('SELECT * FROM countries LIMIT 10');
  *
- * @example <caption>Join across two remote files</caption>
- * await db.registerRemote('countries',  'https://…/countries.parquet');
- * await db.registerRemote('indicators', 'https://…/indicators.parquet');
- * const rows = await db.query(`
- *   SELECT c.name, i.life_expectancy
- *   FROM countries c JOIN indicators i ON c.iso3 = i.country_iso
- *   WHERE i.year = 2022
- *   ORDER BY i.life_expectancy DESC
- * `);
+ * @example <caption>Remote Parquet — no registration needed</caption>
+ * const db = await StratumDuckDB.open();
+ * const rows = await db.query(
+ *   "SELECT * FROM 'https://example.com/big-dataset.parquet' LIMIT 100"
+ * );
  */
 async function open(options = {}) {
-  const base    = (options.duckdbPath || DUCKDB_CDN).replace(/\/?$/, '/');
-  const variant = options.bundle || 'mvp';
-  const bundle  = BUNDLES[variant];
-  if (!bundle) throw new Error(`stratum-duckdb: unknown bundle "${variant}". Use "mvp" or "eh".`);
+  // ── 1. Load DuckDB main module from pinned CDN version ───────────────────
+  // Dynamic import() is the only supported way to load the DuckDB main module
+  // on a static site. The DUCKDB_VERSION constant must match setup.sh.
+  const duckdb = await import(DUCKDB_ESM_CDN);
 
-  // Determine site root for registerFile() path resolution
-  const siteRoot = options.siteRoot
-    ? options.siteRoot.replace(/\/?$/, '/')
-    : window.location.origin + '/';
+  // ── 2. Determine which bundle the browser supports (mvp or eh) ────────────
+  // CRITICAL: selectBundle() checks browser WASM capabilities and picks either
+  // the 'mvp' (broad compatibility) or 'eh' (exception-handling, faster on
+  // modern browsers) bundle. The worker, WASM binary, and JS wrapper MUST all
+  // come from the same bundle or you get "_setThrew is not defined".
+  // getJsDelivrBundles() returns version-pinned CDN URLs matching DUCKDB_VERSION.
+  const jsBundles = duckdb.getJsDelivrBundles();
+  const selected  = await duckdb.selectBundle(jsBundles);
 
-  // ── 1. Load the DuckDB UMD script ──────────────────────────────────────────
-  // The UMD build sets window.duckdb as a global.
-  const umdUrl = base + 'duckdb-browser-mvp.js';
-  await loadScript(umdUrl);
+  // Extract bundle name ('mvp' or 'eh') from the CDN URL so we can build the
+  // correct local filenames when duckdbPath is provided.
+  const bundleName = selected.mainModule.includes('-eh.') ? 'eh' : 'mvp';
 
-  if (typeof window.duckdb === 'undefined') {
-    throw new Error('stratum-duckdb: DuckDB UMD script loaded but window.duckdb is not set. Check duckdbPath.');
+  let mainModule    = selected.mainModule;   // CDN URL by default
+  let mainWorker    = selected.mainWorker;   // CDN URL by default
+  let pthreadWorker = selected.pthreadWorker || null;
+
+  if (options.duckdbPath) {
+    // User is self-hosting the binary files. We use the bundle name detected
+    // above to pick the matching local filenames (duckdb-mvp.wasm or
+    // duckdb-eh.wasm, etc.). setup.sh downloads BOTH bundles so the right
+    // one is always present regardless of what selectBundle() picks.
+    const base = options.duckdbPath.replace(/\/?$/, '/');
+    const abs  = base.startsWith('http')
+      ? base
+      : new URL(base, window.location.href).href;
+    mainModule = abs + `duckdb-${bundleName}.wasm`;
+    mainWorker = abs + `duckdb-browser-${bundleName}.worker.js`;
+    // pthreadWorker is only needed for the COI threaded bundle — leave as CDN
+    // URL or null for mvp/eh single-threaded bundles.
   }
 
-  const duckdbLib = window.duckdb;
-
-  // ── 2. Create the Web Worker using a Blob URL ──────────────────────────────
-  // The worker must be same-origin. We create it from a Blob that simply
-  // importScripts() the real worker file (which can be on any URL).
-  const workerUrl = URL.createObjectURL(
-    new Blob(
-      [`importScripts("${base}${bundle.mainWorker}");`],
-      { type: 'text/javascript' }
-    )
+  // ── 3. Create a same-origin Web Worker via a Blob URL ─────────────────────
+  const workerBlobUrl = URL.createObjectURL(
+    new Blob([`importScripts("${mainWorker}");`], { type: 'text/javascript' })
   );
-  const worker = new Worker(workerUrl);
-  URL.revokeObjectURL(workerUrl);  // free the blob URL immediately
+  const worker = new Worker(workerBlobUrl);
+  URL.revokeObjectURL(workerBlobUrl);
 
-  // ── 3. Instantiate AsyncDuckDB ────────────────────────────────────────────
-  const logger = new duckdbLib.ConsoleLogger();
-  const db     = new duckdbLib.AsyncDuckDB(logger, worker);
-  await db.instantiate(base + bundle.mainModule);
+  // ── 4. Instantiate AsyncDuckDB ────────────────────────────────────────────
+  // Pass pthreadWorker as the second argument — it is null for mvp/eh bundles
+  // but required for the COI threaded bundle.
+  const logger = new duckdb.ConsoleLogger();
+  const db     = new duckdb.AsyncDuckDB(logger, worker);
+  await db.instantiate(mainModule, pthreadWorker);
 
-  // ── 4. Open a connection ──────────────────────────────────────────────────
+  // ── 5. Open connection with read-only analytical defaults ─────────────────
   const conn = await db.connect();
-
-  // Performance-oriented defaults for a read-only analytical workload
+  // memory_limit is safe to set on the single-threaded mvp/eh bundles.
+  // threads must NOT be set — both bundles are compiled without thread
+  // support and throw "DuckDB was compiled without threads!" if you try.
   await conn.query("SET memory_limit='512MB'");
-  await conn.query("SET threads=2");
 
-  return new Database(conn, duckdbLib, db, siteRoot);
+  const siteRoot = options.siteRoot
+    ? options.siteRoot.replace(/\/?$/, '/')
+    : new URL('.', window.location.href).href;
+
+  return new Database(conn, duckdb, db, siteRoot);
 }
 
 const StratumDuckDB = { open, Database };

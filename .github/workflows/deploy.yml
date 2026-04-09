@@ -1,7 +1,7 @@
 # .github/workflows/deploy.yml
 #
 # 1. pages  — downloads DuckDB WASM, builds library, deploys to GitHub Pages
-# 2. npm    — publishes to npm on version tags (v0.1.0, …)
+# 2. npm    — publishes to npm on version tags (v1.0.0, …)
 #
 # Required repository settings:
 #   Settings → Pages → Source: GitHub Actions
@@ -43,31 +43,31 @@ jobs:
       - name: Build library
         run: node build.mjs
 
-      # Download DuckDB WASM files into docs/libs/duckdb/
-      # We use the mvp bundle (broadest compatibility) and the UMD browser build.
-      # These binary files are NOT committed to git — CI fetches them fresh.
-      - name: Download DuckDB WASM
+      # Download both mvp and eh DuckDB bundles.
+      # selectBundle() picks the best bundle at runtime based on browser
+      # capabilities (mvp for older browsers, eh for Chrome/Firefox/Safari 2020+).
+      # Both must be present so the correct one is always available.
+      # Version is pinned to match DUCKDB_VERSION in src/index.js.
+      - name: Download DuckDB WASM bundles
         run: |
           mkdir -p docs/libs/duckdb
-          BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist"
+          DUCKDB_VERSION="1.29.0"
+          BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${DUCKDB_VERSION}/dist"
           for FILE in \
-            duckdb-browser-mvp.js \
-            duckdb-browser-mvp.worker.js \
-            duckdb-mvp.wasm \
-            duckdb-browser-eh.js \
-            duckdb-browser-eh.worker.js \
-            duckdb-eh.wasm; do
+            duckdb-browser-mvp.worker.js duckdb-mvp.wasm \
+            duckdb-browser-eh.worker.js  duckdb-eh.wasm; do
             echo "Downloading $FILE…"
-            curl -sSfL "$BASE/$FILE" -o "docs/libs/duckdb/$FILE"
+            curl -sSfL --retry 3 "$BASE/$FILE" -o "docs/libs/duckdb/$FILE"
           done
           echo "--- downloaded files ---"
           ls -lh docs/libs/duckdb/
 
-      # Copy built library into demo site
+      # Copy the ESM build into the demo site.
+      # Pages use dynamic import() so they need the ESM file, not the UMD file.
       - name: Copy library into demo
         run: |
-          cp dist/stratum-duckdb.umd.js docs/libs/duckdb/stratum-duckdb.umd.js
           cp dist/stratum-duckdb.esm.js docs/libs/duckdb/stratum-duckdb.esm.js
+          echo "✓  stratum-duckdb.esm.js copied"
 
       # Prevent Jekyll from processing the site (WASM mime type breaks with Jekyll)
       - name: Add .nojekyll

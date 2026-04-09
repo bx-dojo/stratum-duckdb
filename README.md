@@ -47,31 +47,55 @@ Browser                                     Remote server (GitHub / Zenodo / S3)
 
 ## Quick start
 
-### Option A — Self-hosted (recommended, no CDN dependency)
+### For the demo site (local preview)
 
-**Step 1:** Download DuckDB WASM files into your project:
+The fastest way to get the demo running locally is the included setup script:
+
+```bash
+git clone https://github.com/bx-dojo/stratum-duckdb
+cd stratum-duckdb
+node build.mjs          # build the library
+bash setup.sh           # download the two DuckDB binary files
+python3 -m http.server 8000 --directory docs
+# open http://localhost:8000
+```
+
+`setup.sh` downloads `duckdb-browser-mvp.worker.js` and `duckdb-mvp.wasm`
+from jsDelivr into `docs/libs/duckdb/` and copies the built library there.
+These two binary files are in `.gitignore` — the CI pipeline downloads them
+fresh on every deploy.
+
+### Option A — Self-hosted (for your own project)
+
+**Step 1:** Download the two binary files into your project:
 
 ```bash
 mkdir -p libs/duckdb
-BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist"
-curl -sSfL "$BASE/duckdb-browser-mvp.js"        -o libs/duckdb/duckdb-browser-mvp.js
+BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/dist"
 curl -sSfL "$BASE/duckdb-browser-mvp.worker.js" -o libs/duckdb/duckdb-browser-mvp.worker.js
 curl -sSfL "$BASE/duckdb-mvp.wasm"              -o libs/duckdb/duckdb-mvp.wasm
 ```
 
-**Step 2:** Download `stratum-duckdb.umd.js` from the
+> **Why only two files?** The DuckDB main JS module is an ES module that
+> [cannot be served as a plain `<script>` tag](https://duckdb.org/docs/current/clients/wasm/deploying_duckdb_wasm).
+> It is loaded automatically from jsDelivr CDN via dynamic `import()` at
+> runtime (~100 KB compressed, CDN-cached). Only the two binary companion files
+> need to be self-hosted.
+
+**Step 2:** Download `stratum-duckdb.esm.js` from the
 [Releases page](https://github.com/bx-dojo/stratum-duckdb/releases) and
 place it alongside the DuckDB files.
 
 **Step 3:** Use in your HTML:
 
 ```html
-<script src="libs/duckdb/duckdb-browser-mvp.js"></script>
-<script src="libs/duckdb/stratum-duckdb.umd.js"></script>
-
+<!-- All pages need type="module" for dynamic import() to work -->
 <script type="module">
+  // stratum-duckdb is loaded as an ES module (dynamic import required)
+  const StratumDuckDB = (await import('libs/duckdb/stratum-duckdb.esm.js')).default;
+
   const db = await StratumDuckDB.open({
-    duckdbPath: "libs/duckdb/",
+    duckdbPath: 'libs/duckdb/',  // folder with worker.js and .wasm
   });
 
   // Register local files (served from the same site)
@@ -317,13 +341,8 @@ python3 scripts/create_demo_data.py
 # or
 Rscript scripts/create_demo_data.R
 
-# Download DuckDB WASM locally for preview
-mkdir -p docs/libs/duckdb
-BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist"
-for f in duckdb-browser-mvp.js duckdb-browser-mvp.worker.js duckdb-mvp.wasm; do
-  curl -sSfL "$BASE/$f" -o "docs/libs/duckdb/$f"
-done
-cp dist/stratum-duckdb.umd.js docs/libs/duckdb/
+# Download the two DuckDB binary files and copy the built library (one command)
+bash setup.sh
 
 # Serve demo site
 python3 -m http.server 8000 --directory docs
