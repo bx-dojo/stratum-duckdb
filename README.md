@@ -4,15 +4,8 @@ Run full analytical SQL against **Parquet, CSV, and JSON** files on any static
 website — no server required. Powered by [DuckDB WASM](https://duckdb.org/docs/api/wasm/overview).
 
 Part of the **Stratum** toolkit for publishing research data on static websites.
-
-| | stratum-sqlite | **stratum-duckdb** |
-|---|---|---|
-| File format | `.sqlite` | `.parquet` `.csv` `.json` |
-| Query language | Standard SQLite SQL | Full analytical SQL |
-| Remote file query (no full download) | No | **Yes — HTTP range requests** |
-| Join across remote files | No | **Yes** |
-| Window functions | Limited | **Full** |
-| Best for | Small–medium relational data | Large analytical / research data |
+See [STRATUM.md](./STRATUM.md) for a comparison of stratum-duckdb and stratum-sqlite
+and guidance on choosing the right library for your dataset.
 
 ---
 
@@ -49,58 +42,69 @@ Browser                                     Remote server (GitHub / Zenodo / S3)
 
 ### For the demo site (local preview)
 
-The fastest way to get the demo running locally is the included setup script:
-
 ```bash
 git clone https://github.com/stratum-toolkit/stratum-duckdb
 cd stratum-duckdb
-node build.mjs          # build the library
-bash setup.sh           # download the two DuckDB binary files
+node build.mjs   # build the library
+bash setup.sh    # download DuckDB binary files into docs/libs/duckdb/
 python3 -m http.server 8000 --directory docs
 # open http://localhost:8000
 ```
 
-`setup.sh` downloads `duckdb-browser-mvp.worker.js` and `duckdb-mvp.wasm`
-from jsDelivr into `docs/libs/duckdb/` and copies the built library there.
-These two binary files are in `.gitignore` — the CI pipeline downloads them
-fresh on every deploy.
+`setup.sh` downloads both the `mvp` and `eh` DuckDB WASM bundles from jsDelivr
+and copies the built library into `docs/libs/duckdb/`. These binary files are
+in `.gitignore` — the CI pipeline downloads them fresh on every deploy.
 
 ### Option A — Self-hosted (for your own project)
 
-**Step 1:** Download the two binary files into your project:
+**Step 1:** Download the DuckDB binary files into your project.
+Both `mvp` and `eh` bundles are needed — `selectBundle()` picks the right one
+at runtime based on browser capabilities:
 
 ```bash
 mkdir -p libs/duckdb
-BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm/dist"
+BASE="https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@1.29.0/dist"
 curl -sSfL "$BASE/duckdb-browser-mvp.worker.js" -o libs/duckdb/duckdb-browser-mvp.worker.js
 curl -sSfL "$BASE/duckdb-mvp.wasm"              -o libs/duckdb/duckdb-mvp.wasm
+curl -sSfL "$BASE/duckdb-browser-eh.worker.js"  -o libs/duckdb/duckdb-browser-eh.worker.js
+curl -sSfL "$BASE/duckdb-eh.wasm"               -o libs/duckdb/duckdb-eh.wasm
 ```
 
-> **Why only two files?** The DuckDB main JS module is an ES module that
+> **Why only binary files?** The DuckDB main JS module is an ES module that
 > [cannot be served as a plain `<script>` tag](https://duckdb.org/docs/current/clients/wasm/deploying_duckdb_wasm).
 > It is loaded automatically from jsDelivr CDN via dynamic `import()` at
-> runtime (~100 KB compressed, CDN-cached). Only the two binary companion files
+> runtime (~100 KB compressed, CDN-cached). Only the binary companion files
 > need to be self-hosted.
 
 **Step 2:** Download `stratum-duckdb.esm.js` from the
 [Releases page](https://github.com/stratum-toolkit/stratum-duckdb/releases) and
-place it alongside the DuckDB files.
+place it alongside the DuckDB files:
+
+```
+libs/
+└── duckdb/
+    ├── duckdb-browser-mvp.worker.js
+    ├── duckdb-mvp.wasm
+    ├── duckdb-browser-eh.worker.js
+    ├── duckdb-eh.wasm
+    └── stratum-duckdb.esm.js
+```
 
 **Step 3:** Use in your HTML:
 
 ```html
 <!-- All pages need type="module" for dynamic import() to work -->
 <script type="module">
-  // stratum-duckdb is loaded as an ES module (dynamic import required)
-  const StratumDuckDB = (await import('libs/duckdb/stratum-duckdb.esm.js')).default;
+  const StratumDuckDB =
+    (await import('libs/duckdb/stratum-duckdb.esm.js')).default;
 
   const db = await StratumDuckDB.open({
-    duckdbPath: 'libs/duckdb/',  // folder with worker.js and .wasm
+    duckdbPath: 'libs/duckdb/',   // folder with worker.js and .wasm files
   });
 
   // Register local files (served from the same site)
-  await db.registerFile("countries",  "data/countries.parquet");
-  await db.registerFile("indicators", "data/indicators.parquet");
+  await db.registerFile('countries',  'data/countries.parquet');
+  await db.registerFile('indicators', 'data/indicators.parquet');
 
   // Full analytical SQL
   const rows = await db.query(`
@@ -141,9 +145,8 @@ Initialises DuckDB WASM and returns a `Database`.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `duckdbPath` | `string` | jsDelivr CDN | Path to folder containing `duckdb-browser-mvp.js`, `duckdb-browser-mvp.worker.js`, and `duckdb-mvp.wasm`. |
-| `bundle` | `'mvp'\|'eh'` | `'mvp'` | WASM bundle variant. `mvp` = broadest compatibility. `eh` = exception handling, slightly faster. |
-| `siteRoot` | `string` | `location.origin` | Base URL for resolving relative paths in `registerFile()`. |
+| `duckdbPath` | `string` | jsDelivr CDN | Path to folder containing the DuckDB `.worker.js` and `.wasm` binary files. |
+| `siteRoot` | `string` | `location.href` directory | Base URL for resolving relative paths in `registerFile()`. |
 
 ### `db.query(sql)` → `Promise<Array<Object>>`
 
@@ -161,8 +164,8 @@ await db.query(`
 
 ### `db.registerFile(alias, filePath)` → `Promise<void>`
 
-Download a local file and register it as a named view. Supported formats:
-`.parquet`, `.csv`, `.json`.
+Fetch a local file (served from the same site) and register it as a named
+view. Supported formats: `.parquet`, `.csv`, `.json`.
 
 ```js
 await db.registerFile('my_data', 'data/my_data.parquet')
@@ -171,9 +174,8 @@ await db.query('SELECT * FROM my_data LIMIT 10')
 
 ### `db.registerRemote(alias, url)` → `Promise<void>`
 
-Register a remote HTTPS file as a named view using HTTP range requests.
-The file is **never fully downloaded** — DuckDB fetches only what each
-query needs.
+Register a remote HTTPS file as a named view. DuckDB fetches only what each
+query needs via HTTP range requests — the file is never fully downloaded.
 
 ```js
 await db.registerRemote('indicators',
@@ -201,43 +203,37 @@ Close the connection and free resources.
 
 ## Quarto / ObservableJS integration
 
-Add `_duckdb-init.html` to your project root:
+### `_duckdb-init.html`
+
+Add this file to your Quarto project root and include it via `_quarto.yml`.
+It loads stratum-duckdb via `import()` and exposes a ready `Database` as a
+Promise that OJS cells can safely `await`.
 
 ```html
-<!-- _duckdb-init.html -->
-<script>
-(function () {
-  var siteLibScript = document.querySelector('script[src*="site_libs/"]');
-  var root = siteLibScript
+<script type="module">
+(async function () {
+  // Detect page depth from Quarto's injected site_libs/ script path.
+  // Works for pages at any subdirectory depth without hardcoding.
+  const siteLibScript = document.querySelector('script[src*="site_libs/"]');
+  const root = siteLibScript
     ? siteLibScript.getAttribute('src').replace(/site_libs\/.*$/, '')
     : '';
+
   window._duckdbBase = root + 'libs/duckdb/';
-  window._duckdbReady = new Promise(function (resolve, reject) {
-    var s = document.createElement('script');
-    s.src = window._duckdbBase + 'duckdb-browser-mvp.js';
-    s.onload = function () {
-      var lib = window.duckdb;
-      var workerUrl = URL.createObjectURL(
-        new Blob(
-          ['importScripts("' + window._duckdbBase + 'duckdb-browser-mvp.worker.js");'],
-          { type: 'text/javascript' }
-        )
-      );
-      var worker = new Worker(workerUrl);
-      URL.revokeObjectURL(workerUrl);
-      var db = new lib.AsyncDuckDB(new lib.ConsoleLogger(), worker);
-      db.instantiate(window._duckdbBase + 'duckdb-mvp.wasm')
-        .then(function () { resolve({ lib: lib, db: db }); })
-        .catch(reject);
-    };
-    s.onerror = function () { reject(new Error('DuckDB load failed: ' + s.src)); };
-    document.head.appendChild(s);
-  });
+  window._dataRoot   = root + 'data/';
+
+  // Expose the initialised Database as a Promise. OJS cells start evaluating
+  // before scripts finish loading, so a plain global is unreliable.
+  window._stratumDuckDB = (async () => {
+    const StratumDuckDB =
+      (await import(window._duckdbBase + 'stratum-duckdb.esm.js')).default;
+    return StratumDuckDB.open({ duckdbPath: window._duckdbBase });
+  })();
 }());
 </script>
 ```
 
-In `_quarto.yml`:
+### `_quarto.yml`
 
 ```yaml
 format:
@@ -245,36 +241,24 @@ format:
     include-in-header: _duckdb-init.html
 project:
   resources:
-    - libs/duckdb/
+    - libs/duckdb/   # must contain worker.js, .wasm, and stratum-duckdb.esm.js
     - data/
 ```
 
-In any `.qmd` file:
+### Any `.qmd` page
 
-````{ojs}
+```{ojs}
+// Await the Database Promise before registering files and querying.
+// Other OJS cells that reference db receive the resolved value automatically.
 db = {
-  const { db: rawDb } = await window._duckdbReady;
-  const conn = await rawDb.connect();
-
-  // Register files
-  const resp = await fetch(window._duckdbBase.replace('libs/duckdb/','') + 'data/indicators.parquet');
-  await rawDb.registerFileBuffer('indicators.parquet', new Uint8Array(await resp.arrayBuffer()));
-  await conn.query("CREATE OR REPLACE VIEW indicators AS SELECT * FROM 'indicators.parquet'");
-
-  return {
-    query: async (sql) => {
-      const result = await conn.query(sql);
-      const schema = result.schema.fields.map(f => f.name);
-      return result.toArray().map(row =>
-        Object.fromEntries(schema.map(c => [c, row[c]]))
-      );
-    }
-  };
+  const database = await window._stratumDuckDB;
+  await database.registerFile('indicators', 'indicators.csv');
+  return database;
 }
 
 rows = db.query("SELECT * FROM indicators WHERE year = 2022 ORDER BY life_expectancy DESC")
 Inputs.table(await rows)
-````
+```
 
 ---
 
@@ -341,13 +325,19 @@ python3 scripts/create_demo_data.py
 # or
 Rscript scripts/create_demo_data.R
 
-# Download the two DuckDB binary files and copy the built library (one command)
+# Download DuckDB binary files and copy the built library (one command)
 bash setup.sh
 
 # Serve demo site
 python3 -m http.server 8000 --directory docs
 # open http://localhost:8000
 ```
+
+`setup.sh` downloads both `mvp` and `eh` DuckDB WASM bundles from jsDelivr
+into `docs/libs/duckdb/` and copies the built library there. These binary files
+are in `.gitignore` — the CI pipeline downloads them fresh on every deploy.
+
+To force a re-download of all binary files: `bash setup.sh --force`
 
 ---
 
