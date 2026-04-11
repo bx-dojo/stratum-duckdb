@@ -1,4 +1,4 @@
-/* stratum-duckdb v0.1.5 | MIT | https://github.com/stratum-toolkit/stratum-duckdb */
+/* stratum-duckdb v0.1.6 | MIT | https://github.com/stratum-toolkit/stratum-duckdb */
 (function (global, factory) {
   typeof exports === 'object' && typeof module !== 'undefined'
     ? module.exports = factory()
