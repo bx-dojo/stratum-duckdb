@@ -67,13 +67,11 @@ for FILE in "${FILES[@]}"; do
 done
 
 # ── Copy built library ────────────────────────────────────────────────────────
-echo ""
-if [ ! -f "dist/stratum-duckdb.esm.js" ]; then
-  echo "ERROR: dist/stratum-duckdb.esm.js not found. Run: node build.mjs"
-  exit 1
-fi
+echo "↓  Copying library files …"
+cp dist/stratum-duckdb.umd.js "$LIBDIR/stratum-duckdb.umd.js"
 cp dist/stratum-duckdb.esm.js "$LIBDIR/stratum-duckdb.esm.js"
-echo "✓  stratum-duckdb.esm.js copied"
+echo "✓  stratum-sqlite.umd.js"
+echo "✓  stratum-sqlite.esm.js"
 
 echo ""
 echo "=== Files in $LIBDIR/ ==="

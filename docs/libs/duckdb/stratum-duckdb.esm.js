@@ -1,4 +1,4 @@
-/* stratum-duckdb v0.1.2 | MIT | https://github.com/stratum-toolkit/stratum-duckdb */
+/* stratum-duckdb v0.1.3 | MIT | https://github.com/stratum-toolkit/stratum-duckdb */
 /**
  * stratum-duckdb
  * Run analytical SQL queries against Parquet, CSV, and JSON files
