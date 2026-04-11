@@ -12,12 +12,10 @@ permissions:
   id-token: write
 
 jobs:
-  pages:
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url:  ${{ steps.deploy.outputs.page_url }}
 
+  # ── 1. Build ──────────────────────────────────────────────────────────────
+  build:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
 
@@ -29,11 +27,6 @@ jobs:
       - name: Build library
         run: node build.mjs
 
-      # Download both mvp and eh DuckDB bundles.
-      # selectBundle() picks the best bundle at runtime based on browser
-      # capabilities (mvp for older browsers, eh for Chrome/Firefox/Safari 2020+).
-      # Both must be present so the correct one is always available.
-      # Version is pinned to match DUCKDB_VERSION in src/index.js.
       - name: Download DuckDB WASM bundles
         run: |
           mkdir -p docs/libs/duckdb
@@ -42,27 +35,84 @@ jobs:
           for FILE in \
             duckdb-browser-mvp.worker.js duckdb-mvp.wasm \
             duckdb-browser-eh.worker.js  duckdb-eh.wasm; do
-            echo "Downloading $FILE…"
             curl -sSfL --retry 3 "$BASE/$FILE" -o "docs/libs/duckdb/$FILE"
           done
-          echo "--- downloaded files ---"
-          ls -lh docs/libs/duckdb/
 
-      # Copy the ESM build into the demo site.
-      # Pages use dynamic import() so they need the ESM file, not the UMD file.
       - name: Copy library into demo
         run: |
           cp dist/stratum-duckdb.esm.js docs/libs/duckdb/stratum-duckdb.esm.js
           echo "✓  stratum-duckdb.esm.js copied"
+          cp dist/stratum-duckdb.umd.js docs/libs/duckdb/stratum-duckdb.umd.js
+          echo "✓  stratum-duckdb.umd.js copied"
 
       - name: Add .nojekyll
         run: touch docs/.nojekyll
+
+      - name: Upload site artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: docs/
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs/
 
+  # ── 2. Unit tests ─────────────────────────────────────────────────────────
+  unit-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Build library
+        run: node build.mjs
+
+      - name: Run unit tests
+        run: node --test tests/unit.test.mjs
+
+  # ── 3. Integration tests ──────────────────────────────────────────────────
+  integration-test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Download site artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: docs/
+
+      - name: Install Playwright
+        run: |
+          npm install --save-dev @playwright/test
+          npx playwright install chromium --with-deps
+
+      - name: Run integration tests
+        run: node --test tests/integration.test.mjs
+
+  # ── 4. Deploy ─────────────────────────────────────────────────────────────
+  deploy:
+    needs: [unit-test, integration-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url:  ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      pages:    write
+      id-token: write
+    steps:
       - name: Deploy to GitHub Pages
         id: deploy
         uses: actions/deploy-pages@v4
