@@ -62,54 +62,24 @@
     </div>
   </section>
 
-  <!-- Stratum comparison ──────────────────────────────────────────────────── -->
-  <section class="card">
-    <h2>Stratum toolkit — choosing the right library</h2>
-    <table class="cmp">
-      <thead>
-        <tr>
-          <th>Feature</th>
-          <th>stratum-sqlite</th>
-          <th>stratum-duckdb</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr><td>File format</td><td>.sqlite</td><td>.parquet, .csv, .json</td></tr>
-        <tr><td>Database style</td><td>Transactional (OLTP)</td><td>Analytical (OLAP)</td></tr>
-        <tr><td>Window functions</td><td class="no">Limited</td><td class="yes">Full</td></tr>
-        <tr><td>Remote file query without full download</td><td class="no">No</td><td class="yes">Yes — HTTP range</td></tr>
-        <tr><td>Join across multiple remote files</td><td class="no">No</td><td class="yes">Yes</td></tr>
-        <tr><td>WASM bundle size</td><td>~1 MB</td><td>~6 MB</td></tr>
-        <tr><td>Best dataset size</td><td>Small–medium (&lt;100 MB)</td><td>Medium–large (GB+)</td></tr>
-        <tr><td>Native research repo format</td><td class="no">No</td><td class="yes">Parquet (Zenodo, HF, AWS)</td></tr>
-        <tr><td>R / Python interop</td><td>RSQLite, DBI</td><td>arrow, duckdb packages</td></tr>
-        <tr><td>Browser Cache API</td><td class="yes">Built-in</td><td class="yes">Built-in</td></tr>
-        <tr><td>Quarto / OJS compatible</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
-      </tbody>
-    </table>
-    <p style="margin-top:0.75rem;font-size:0.9rem;color:var(--muted)">
-      <strong>Rule of thumb:</strong> use <em>stratum-sqlite</em> when your data
-      is already a SQLite file or is small and relational. Use <em>stratum-duckdb</em>
-      when you need analytical queries, Parquet files, or data too large to
-      download in full.
-    </p>
-  </section>
-
-  <!-- Quick start ─────────────────────────────────────────────────────────── -->
+  <!-- Quick start — plain HTML ─────────────────────────────────────────── -->
   <section class="card">
     <h2>Quick start — plain HTML</h2>
-    <pre><code>&lt;!-- DuckDB WASM (self-hosted — see README for download instructions) --&gt;
-&lt;script src="libs/duckdb/duckdb-browser-mvp.js"&gt;&lt;/script&gt;
-&lt;script src="libs/duckdb/stratum-duckdb.umd.js"&gt;&lt;/script&gt;
+    <p>stratum-duckdb is an ES module loaded via <code>import()</code>.
+    Only the two DuckDB binary files need to be self-hosted
+    (see <a href="https://github.com/stratum-toolkit/stratum-duckdb#readme">README</a>
+    for download instructions).</p>
+    <pre><code>&lt;script type="module"&gt;
+  const StratumDuckDB =
+    (await import('libs/duckdb/stratum-duckdb.esm.js')).default;
 
-&lt;script type="module"&gt;
   const db = await StratumDuckDB.open({
-    duckdbPath: "libs/duckdb/",
+    duckdbPath: 'libs/duckdb/',   // folder with worker.js and .wasm
   });
 
   // Register local files once
-  await db.registerFile("countries",  "data/countries.parquet");
-  await db.registerFile("indicators", "data/indicators.parquet");
+  await db.registerFile('countries',  'data/countries.parquet');
+  await db.registerFile('indicators', 'data/indicators.parquet');
 
   // Full analytical SQL — including window functions
   const rows = await db.query(`
@@ -125,11 +95,50 @@
 &lt;/script&gt;</code></pre>
   </section>
 
+  <!-- Quick start — Quarto ─────────────────────────────────────────────── -->
+  <section class="card">
+    <h2>Quick start — Quarto / ObservableJS</h2>
+    <p>Add this block to your project's <code>_duckdb-init.html</code>
+    (included via <code>_quarto.yml</code>). It loads stratum-duckdb via
+    <code>import()</code> and exposes a ready <code>Database</code> as a
+    Promise that OJS cells can safely <code>await</code>.</p>
+    <pre><code>&lt;!-- _duckdb-init.html --&gt;
+&lt;script type="module"&gt;
+(async function () {
+  const siteLibScript = document.querySelector('script[src*="site_libs/"]');
+  const root = siteLibScript
+    ? siteLibScript.getAttribute('src').replace(/site_libs\/.*$/, '')
+    : '';
+
+  window._duckdbBase = root + 'libs/duckdb/';
+  window._dataRoot   = root + 'data/';
+
+  // Expose the initialised Database as a Promise so OJS cells can await it.
+  window._stratumDuckDB = (async () => {
+    const StratumDuckDB =
+      (await import(window._duckdbBase + 'stratum-duckdb.esm.js')).default;
+    return StratumDuckDB.open({ duckdbPath: window._duckdbBase });
+  })();
+}());
+&lt;/script&gt;
+
+// In your .qmd file (OJS cell):
+db = {
+  const database = await window._stratumDuckDB;
+  await database.registerFile('indicators', 'indicators.csv');
+  return database;
+}
+
+rows = db.query("SELECT * FROM indicators WHERE year = 2022")
+Inputs.table(await rows)</code></pre>
+  </section>
+
+  <!-- Remote query ────────────────────────────────────────────────────── -->
   <section class="card">
     <h2>Remote file query — no registration needed</h2>
-    <pre><code>// Query a Parquet file on GitHub Releases or Zenodo directly.
-// DuckDB uses HTTP range requests — it only downloads the columns it needs.
-const rows = await db.query(`
+    <p>DuckDB uses HTTP range requests to fetch only the columns and row
+    groups each query needs — even for files hundreds of MB in size.</p>
+    <pre><code>const rows = await db.query(`
   SELECT country_iso, AVG(life_expectancy) AS avg_life
   FROM 'https://github.com/org/repo/releases/download/v1/indicators.parquet'
   WHERE year = 2022
@@ -138,22 +147,35 @@ const rows = await db.query(`
   LIMIT 10
 `);</code></pre>
   </section>
+
+  <!-- Hosting ─────────────────────────────────────────────────────────── -->
+  <section class="card">
+    <h2>Hosting your data</h2>
+    <p>Your data files can live anywhere with public HTTPS and
+    <code>Access-Control-Allow-Origin: *</code>.
+    For Parquet files, the server must also support HTTP range requests
+    (<code>Accept-Ranges: bytes</code>):</p>
+    <ul>
+      <li><strong>GitHub Pages</strong> — same origin, no CORS needed</li>
+      <li><strong>GitHub Releases</strong> — free, 2 GB per file, CORS + range requests</li>
+      <li><strong>Zenodo / Hugging Face Datasets</strong> — public research repositories</li>
+      <li><strong>Cloudflare R2 / AWS S3</strong> — configure bucket CORS policy</li>
+    </ul>
+    <p>See <a href="https://github.com/stratum-toolkit/stratum-duckdb">STRATUM.md</a>
+    for a comparison of stratum-duckdb and stratum-sqlite and guidance on
+    choosing the right library for your dataset.</p>
+  </section>
 </main>
 
 <footer>
   <p>stratum-duckdb — part of the
-  <a href="https://github.com/stratum-toolkit/stratum-duckdb">Stratum toolkit</a>
+  <a href="https://github.com/stratum-toolkit">Stratum toolkit</a>
   — MIT license</p>
 </footer>
-
 
 <script type="module">
   const StratumDuckDB = (await import('./libs/duckdb/stratum-duckdb.esm.js')).default;
 
-  // ── Timeout guard ─────────────────────────────────────────────────────────
-  // If DuckDB doesn't initialise within 20 seconds (e.g. because a binary
-  // file returned 404 and the Worker silently stalled) show a helpful error
-  // instead of hanging forever.
   const timeout = new Promise((_, reject) =>
     setTimeout(() => reject(new Error(
       'DuckDB failed to initialise within 20 s. ' +
