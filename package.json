@@ -1,8 +1,16 @@
 {
   "name": "stratum-duckdb",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Run analytical SQL queries against Parquet, CSV and JSON files on any static website. Part of the Stratum toolkit.",
-  "keywords": ["duckdb", "parquet", "wasm", "static-site", "quarto", "analytical-sql", "stratum"],
+  "keywords": [
+    "duckdb",
+    "parquet",
+    "wasm",
+    "static-site",
+    "quarto",
+    "analytical-sql",
+    "stratum"
+  ],
   "license": "MIT",
   "author": "Takaya Saito <takaya.saito@outlook.com>",
   "homepage": "https://github.com/stratum-toolkit/stratum-duckdb#readme",
@@ -11,24 +19,31 @@
     "url": "git+https://github.com/stratum-toolkit/stratum-duckdb.git"
   },
   "type": "module",
-  "main":   "dist/stratum-duckdb.umd.js",
+  "main": "dist/stratum-duckdb.umd.js",
   "module": "dist/stratum-duckdb.esm.js",
   "exports": {
     ".": {
-      "import":  "./dist/stratum-duckdb.esm.js",
+      "import": "./dist/stratum-duckdb.esm.js",
       "require": "./dist/stratum-duckdb.umd.js"
     }
   },
-  "files": ["dist", "src", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
-    "build":   "node build.mjs",
-    "dev":     "node build.mjs --watch",
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch",
     "prepare": "npm run build"
   },
   "peerDependencies": {
     "@duckdb/duckdb-wasm": ">=1.29.0"
   },
   "peerDependenciesMeta": {
-    "@duckdb/duckdb-wasm": { "optional": true }
+    "@duckdb/duckdb-wasm": {
+      "optional": true
+    }
   }
 }
