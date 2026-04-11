@@ -34,6 +34,15 @@
 const DUCKDB_VERSION = '1.29.0';
 const DUCKDB_ESM_CDN = `https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@${DUCKDB_VERSION}/+esm`;
 
+// ── Default memory limit for the DuckDB connection ───────────────────────
+// The mvp and eh bundles are single-threaded and run entirely in-browser,
+// so available memory is shared with the rest of the page.
+// 512 MB is a conservative default that works on most devices.
+// Increase this for large Parquet files or complex analytical queries, e.g.:
+//   const DUCKDB_MEMORY_LIMIT = '2GB';
+// Valid units: KB, MB, GB  (case-insensitive)
+const DUCKDB_MEMORY_LIMIT = '512MB';
+
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
 /**
@@ -305,7 +314,7 @@ async function open(options = {}) {
   // memory_limit is safe to set on the single-threaded mvp/eh bundles.
   // threads must NOT be set — both bundles are compiled without thread
   // support and throw "DuckDB was compiled without threads!" if you try.
-  await conn.query("SET memory_limit='512MB'");
+  await conn.query(`SET memory_limit='${DUCKDB_MEMORY_LIMIT}'`);
 
   const siteRoot = options.siteRoot
     ? options.siteRoot.replace(/\/?$/, '/')
